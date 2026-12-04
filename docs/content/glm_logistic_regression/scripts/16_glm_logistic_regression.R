@@ -140,7 +140,8 @@ invisible(NULL)
 
 # ---- 7 Negative binomial ---------------------------------
 # glm.nb() adds theta, letting Var(Y) = mu + mu^2/theta.
-# Compare the slopes, then the standard errors, then the AICs.
+# Check it with DHARMa the same way you checked the Poisson,
+# then compare the slopes, the standard errors and the AICs.
 
 invisible(NULL)
 
@@ -231,7 +232,7 @@ ggplot(guppy_df, aes(x = exposure_min, y = mortality)) +
 
 
 # Fit it, LR test against the null model, odds ratio with CI,
-# goodness of fit, the fitted probability curve, and the LD50.
+# goodness of fit, a DHARMa residual check, the fitted probability curve, and the LD50.
 # NOTE: hoslem.test() needs g <= the number of distinct
 # predictor values. There are 4 here, so use g = 4.
 # >> TURN ON: these lines use the real column names in place of y and x.
@@ -245,6 +246,12 @@ ggplot(guppy_df, aes(x = exposure_min, y = mortality)) +
 # )
 
 # summary(guppy_model)
+
+# DHARMa check: all fish, then grouped by exposure time
+# set.seed(123)
+# sim_guppy <- simulateResiduals(guppy_model, n = 1000)
+# plot(sim_guppy)
+# plot(recalculateResiduals(sim_guppy, group = guppy_df$exposure_min))
 
 
 # the fitted prob curve

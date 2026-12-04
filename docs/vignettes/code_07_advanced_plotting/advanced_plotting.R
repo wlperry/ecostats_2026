@@ -1,6 +1,6 @@
 # =============================================================================
 # 06_advanced_plotting.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: faceting, stat_summary, annotation, combining plots,
 # and other advanced ggplot2 techniques for ecological data.
 # =============================================================================

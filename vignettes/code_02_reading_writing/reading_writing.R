@@ -1,6 +1,6 @@
 # =============================================================================
 # 02_reading_writing.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: reading and writing files in R
 # Copy this into your scripts/ folder and run sections as needed.
 # =============================================================================

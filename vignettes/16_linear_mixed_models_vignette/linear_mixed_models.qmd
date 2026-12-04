@@ -36,6 +36,7 @@ library(lme4)          # lmer()
 library(lmerTest)      # Kenward-Roger F-tests
 library(emmeans)       # post-hoc comparisons
 library(performance)   # check_model(), icc()
+library(DHARMa)        # simulateResiduals()
 
 # sum-to-zero contrasts for Type III tests
 options(contrasts = c("contr.sum", "contr.poly"))
@@ -58,6 +59,7 @@ count(u_df, treat, patch) %>% head()
 
 ```{r}
 #| label: step-2-plot
+#| fig-alt: "Algal cover (%) for each patch, with individual quadrats as semi-transparent points and the patch mean as a larger diamond, colored by sea urchin density treatment, showing how quadrats cluster within patches."
 #| fig-width: 5
 #| fig-height: 3
 u_df %>%
@@ -127,10 +129,24 @@ A mixed model assumes normal residuals **and** normal random effects. The `reqq`
 
 ```{r}
 #| label: step-8-diagnostics
+#| fig-alt: "Three diagnostic panels from performance::check_model() for the urchin mixed model: a normal Q-Q plot of the residuals, normal Q-Q plots of the random effects for patch, and a homogeneity-of-variance plot of residuals against fitted values."
 #| fig-width: 7
 #| fig-height: 3.5
 #| message: false
 check_model(u_lmer_model, check = c("qq", "reqq", "homogeneity"))
+```
+
+DHARMa gives a second opinion. It simulates new data from the fitted model, so its checks account for the random effects and come with formal tests:
+
+```{r}
+#| label: step-8c-dharma
+#| fig-alt: "DHARMa residual plots for the urchin mixed model: a Q-Q plot of scaled residuals against the expected uniform distribution with tests for uniformity, dispersion and outliers, and a plot of scaled residuals against the model predictions with quantile lines."
+#| fig-width: 7
+#| fig-height: 3.5
+set.seed(123)
+u_sim <- simulateResiduals(u_lmer_model, n = 1000)
+plot(u_sim)
+testDispersion(u_sim, plot = FALSE)
 ```
 
 Algal cover is bounded at 0 and many quadrats are 0, so the residuals are not perfect. Report that, and note that 16 patches cannot support strong claims either way.

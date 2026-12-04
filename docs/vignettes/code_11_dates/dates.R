@@ -1,6 +1,6 @@
 # =============================================================================
 # 14_dates.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: working with dates using lubridate
 # Datasets: nycflights13::flights, built-in lakehuron, custom field data
 # =============================================================================

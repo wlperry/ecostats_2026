@@ -1,6 +1,6 @@
 # =============================================================================
 # 12_pivot.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: reshaping data with pivot_longer() and pivot_wider()
 # Dataset: tidyr::relig_income (wide) and palmerpenguins (long)
 # =============================================================================

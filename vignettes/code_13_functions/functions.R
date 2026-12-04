@@ -1,6 +1,6 @@
 # =============================================================================
 # 16_functions.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: writing your own functions in R
 # =============================================================================
 

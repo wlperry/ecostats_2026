@@ -9,7 +9,7 @@
 <meta name="author" content="Bill Perry">
 <meta name="description" content="Fitting a random-intercept mixed model with lme4, testing the fixed effect, reading the variance components, and checking diagnostics, using the urchin grazing data from lecture.">
 
-<title>Linear Mixed Models – UMD Biostatistics</title>
+<title>Linear Mixed Models – Ecological Statistics</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -149,13 +149,13 @@ window.Quarto = {
 
 <link rel="stylesheet" href="../../css/main.css">
 <link rel="stylesheet" href="../../css/site.css">
-<meta property="og:title" content="Linear Mixed Models – UMD Biostatistics">
+<meta property="og:title" content="Linear Mixed Models – Ecological Statistics">
 <meta property="og:description" content="Fitting a random-intercept mixed model with lme4, testing the fixed effect, reading the variance components, and checking diagnostics, using the urchin grazing data from lecture.">
 <meta property="og:image" content="https://wlperry.github.io/ecostats_2026/images/twitter-card.png">
-<meta property="og:site_name" content="UMD Biostatistics">
+<meta property="og:site_name" content="Ecological Statistics">
 <meta property="og:image:height" content="418">
 <meta property="og:image:width" content="800">
-<meta name="twitter:title" content="Linear Mixed Models – UMD Biostatistics">
+<meta name="twitter:title" content="Linear Mixed Models – Ecological Statistics">
 <meta name="twitter:description" content="Fitting a random-intercept mixed model with lme4, testing the fixed effect, reading the variance components, and checking diagnostics, using the urchin grazing data from lecture.">
 <meta name="twitter:image" content="https://wlperry.github.io/ecostats_2026/images/twitter-card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -407,6 +407,12 @@ window.Quarto = {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../../which_test.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Which Test Do I Use?</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../../links.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Helpful Links</span></a>
   </div>
@@ -483,22 +489,23 @@ window.Quarto = {
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(lmerTest)      <span class="co"># Kenward-Roger F-tests</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(emmeans)       <span class="co"># post-hoc comparisons</span></span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(performance)   <span class="co"># check_model(), icc()</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="co"># sum-to-zero contrasts for Type III tests</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="fu">options</span>(<span class="at">contrasts =</span> <span class="fu">c</span>(<span class="st">"contr.sum"</span>, <span class="st">"contr.poly"</span>))</span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>u_df <span class="ot">&lt;-</span> <span class="fu">read_csv</span>(<span class="st">"data/andrew.csv"</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>  <span class="co"># the file's dens_33 / dens_66 labels are reversed relative to the book</span></span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">treat =</span> <span class="fu">case_when</span>(</span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>           treat <span class="sc">==</span> <span class="st">"removal"</span> <span class="sc">~</span> <span class="st">"0%"</span>,</span>
-<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>           treat <span class="sc">==</span> <span class="st">"dens_66"</span> <span class="sc">~</span> <span class="st">"33%"</span>,</span>
-<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>           treat <span class="sc">==</span> <span class="st">"dens_33"</span> <span class="sc">~</span> <span class="st">"66%"</span>,</span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>           treat <span class="sc">==</span> <span class="st">"control"</span> <span class="sc">~</span> <span class="st">"100%"</span>),</span>
-<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>         <span class="at">treat =</span> <span class="fu">factor</span>(treat, <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">"0%"</span>, <span class="st">"33%"</span>, <span class="st">"66%"</span>, <span class="st">"100%"</span>)),</span>
-<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>         <span class="at">patch =</span> <span class="fu">as_factor</span>(patch))</span>
-<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="fu">count</span>(u_df, treat, patch) <span class="sc">%&gt;%</span> <span class="fu">head</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(DHARMa)        <span class="co"># simulateResiduals()</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="co"># sum-to-zero contrasts for Type III tests</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="fu">options</span>(<span class="at">contrasts =</span> <span class="fu">c</span>(<span class="st">"contr.sum"</span>, <span class="st">"contr.poly"</span>))</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>u_df <span class="ot">&lt;-</span> <span class="fu">read_csv</span>(<span class="st">"data/andrew.csv"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">clean_names</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>  <span class="co"># the file's dens_33 / dens_66 labels are reversed relative to the book</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">treat =</span> <span class="fu">case_when</span>(</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>           treat <span class="sc">==</span> <span class="st">"removal"</span> <span class="sc">~</span> <span class="st">"0%"</span>,</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>           treat <span class="sc">==</span> <span class="st">"dens_66"</span> <span class="sc">~</span> <span class="st">"33%"</span>,</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>           treat <span class="sc">==</span> <span class="st">"dens_33"</span> <span class="sc">~</span> <span class="st">"66%"</span>,</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>           treat <span class="sc">==</span> <span class="st">"control"</span> <span class="sc">~</span> <span class="st">"100%"</span>),</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>         <span class="at">treat =</span> <span class="fu">factor</span>(treat, <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">"0%"</span>, <span class="st">"33%"</span>, <span class="st">"66%"</span>, <span class="st">"100%"</span>)),</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>         <span class="at">patch =</span> <span class="fu">as_factor</span>(patch))</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a><span class="fu">count</span>(u_df, treat, patch) <span class="sc">%&gt;%</span> <span class="fu">head</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code># A tibble: 6 × 3
   treat patch     n
@@ -524,7 +531,7 @@ window.Quarto = {
 <div class="cell-output-display">
 <div>
 <figure class="figure">
-<p><img src="linear_mixed_models_files/figure-html/step-2-plot-1.png" class="img-fluid figure-img" width="480"></p>
+<p><img src="linear_mixed_models_files/figure-html/step-2-plot-1.png" class="img-fluid figure-img" alt="Algal cover (%) for each patch, with individual quadrats as semi-transparent points and the patch mean as a larger diamond, colored by sea urchin density treatment, showing how quadrats cluster within patches." width="480"></p>
 </figure>
 </div>
 </div>
@@ -576,10 +583,10 @@ Number of obs: 80, groups:  patch, 16
 
 Fixed effects:
             Estimate Std. Error     df t value Pr(&gt;|t|)   
-(Intercept)   20.263      4.704 12.000   4.308  0.00102 **
-treat1        18.938      8.147 12.000   2.324  0.03846 * 
+(Intercept)   20.262      4.704 12.000   4.308  0.00102 **
+treat1        18.937      8.147 12.000   2.324  0.03846 * 
 treat2        -1.262      8.147 12.000  -0.155  0.87943   
-treat3         1.287      8.147 12.000   0.158  0.87707   
+treat3         1.288      8.147 12.000   0.158  0.87707   
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
@@ -665,21 +672,44 @@ P value adjustment: tukey method for comparing a family of 4 estimates </code></
 <div class="cell-output-display">
 <div>
 <figure class="figure">
-<p><img src="linear_mixed_models_files/figure-html/step-8-diagnostics-1.png" class="img-fluid figure-img" width="672"></p>
+<p><img src="linear_mixed_models_files/figure-html/step-8-diagnostics-1.png" class="img-fluid figure-img" alt="Three diagnostic panels from performance::check_model() for the urchin mixed model: a normal Q-Q plot of the residuals, normal Q-Q plots of the random effects for patch, and a homogeneity-of-variance plot of residuals against fitted values." width="672"></p>
 </figure>
 </div>
 </div>
 </div>
+<p>DHARMa gives a second opinion. It simulates new data from the fitted model, so its checks account for the random effects and come with formal tests:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">123</span>)</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>u_sim <span class="ot">&lt;-</span> <span class="fu">simulateResiduals</span>(u_lmer_model, <span class="at">n =</span> <span class="dv">1000</span>)</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(u_sim)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="linear_mixed_models_files/figure-html/step-8c-dharma-1.png" class="img-fluid figure-img" alt="DHARMa residual plots for the urchin mixed model: a Q-Q plot of scaled residuals against the expected uniform distribution with tests for uniformity, dispersion and outliers, and a plot of scaled residuals against the model predictions with quantile lines." width="672"></p>
+</figure>
+</div>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="fu">testDispersion</span>(u_sim, <span class="at">plot =</span> <span class="cn">FALSE</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>
+    DHARMa nonparametric dispersion test via sd of residuals fitted vs.
+    simulated
+
+data:  simulationOutput
+dispersion = 1.0587, p-value = 0.644
+alternative hypothesis: two.sided</code></pre>
+</div>
+</div>
 <p>Algal cover is bounded at 0 and many quadrats are 0, so the residuals are not perfect. Report that, and note that 16 patches cannot support strong claims either way.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="co"># put R's default contrasts back</span></span>
-<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="fu">options</span>(<span class="at">contrasts =</span> <span class="fu">c</span>(<span class="st">"contr.treatment"</span>, <span class="st">"contr.poly"</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb22"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="co"># put R's default contrasts back</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="fu">options</span>(<span class="at">contrasts =</span> <span class="fu">c</span>(<span class="st">"contr.treatment"</span>, <span class="st">"contr.poly"</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="step-9-write-it-up" class="level2">
 <h2 class="anchored" data-anchor-id="step-9-write-it-up">Step 9: Write it up</h2>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>u_aov <span class="ot">&lt;-</span> <span class="fu">Anova</span>(u_lmer_model, <span class="at">type =</span> <span class="dv">3</span>, <span class="at">test.statistic =</span> <span class="st">"F"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>u_aov <span class="ot">&lt;-</span> <span class="fu">Anova</span>(u_lmer_model, <span class="at">type =</span> <span class="dv">3</span>, <span class="at">test.statistic =</span> <span class="st">"F"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <blockquote class="blockquote">
 <p>Algal cover tended to decline with urchin density, but the effect was not significant once patch-to-patch variation was accounted for (linear mixed model with patch as a random intercept: F<sub>3,12</sub> = 2.72, p = 0.091, Kenward-Roger df). Patches accounted for about 50% of the variance in algal cover.</p>
@@ -1219,7 +1249,7 @@ P value adjustment: tukey method for comparing a family of 4 estimates </code></
 <footer class="footer">
   <div class="nav-footer">
     <div class="nav-footer-left">
-<p>© 2026 UMD Biostatistics</p>
+<p>© 2026 UMD Ecological Statistics</p>
 </div>   
     <div class="nav-footer-center">
       &nbsp;

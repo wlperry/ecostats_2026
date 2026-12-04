@@ -1,6 +1,6 @@
 # ==============================================================================
 # r_themes_for_3_sizes.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 #
 # Three publication-ready ggplot2 themes scaled to common output sizes.
 # Source this file once at the top of any analysis script:

@@ -1,6 +1,6 @@
 # =============================================================================
 # 13_joins.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: joining data frames with dplyr
 # Datasets: nycflights13 (flights, airlines, airports, weather, planes)
 # =============================================================================

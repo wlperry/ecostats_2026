@@ -1,6 +1,6 @@
 # =============================================================================
 # 03_ggplot.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: basic ggplot2 for scatter plots, boxplots, labels,
 # colour/shape mapping, axis limits, themes, and saving figures.
 # Follows the grammar-of-graphics approach from Wickham & Grolemund R4DS (2e).

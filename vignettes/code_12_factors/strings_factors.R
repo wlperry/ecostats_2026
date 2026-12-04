@@ -1,6 +1,6 @@
 # =============================================================================
 # 15_strings_factors.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: stringr for text cleaning, forcats for factor ordering
 # Datasets: palmerpenguins, babynames, nycflights13
 # =============================================================================

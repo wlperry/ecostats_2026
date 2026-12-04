@@ -1,6 +1,6 @@
 # =============================================================================
 # 08_desc_stats.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: descriptive statistics by hand with summarise(),
 # then quickly with skimr. Covers the n-from-non-NA pattern, mean, median,
 # SD, SE, and grouped summaries.

@@ -1,6 +1,6 @@
 # =============================================================================
 # install_packages.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Run this script ONCE to install all course packages.
 # After installation, load only the packages you need each session with
 # library().

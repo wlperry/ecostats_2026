@@ -1,0 +1,133 @@
+---
+title: "Which Test Do I Use?"
+subtitle: "A map from your question and your data to the method, and to the week we covered it"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+---
+
+Choosing a method comes down to three questions about your data. Answer them in order and the map below points you to a method and to the week we covered it. The **Beyond this course** section at the end covers the common ecological situations the course did not reach.
+
+1.  **What is the response?** That is the variable you measured and want to explain: one number per observation, a count, a yes/no, or a whole list of species or traits.
+2.  **What are the predictors?** None, a factor with groups, a continuous variable, or a mix.
+3.  **Are the observations independent?** If quadrats sit inside patches, needles on trees, or the same animal is measured more than once, they are not. That decision matters more than any other on this page ([Study Design](content/study_design_sampling/study_design_sampling_lecture.qmd), [Mixed Models](content/linear_mixed_models/linear_mixed_models_lecture.qmd)).
+
+::: callout-important
+## Before any test
+
+**Plot the data first.** Know your **experimental unit** and your real *n*. Write down H₀, Hₐ and α **before** you run anything. After you fit, check the model's assumptions on its **residuals**, and use **DHARMa** for GLMs and mixed models.
+:::
+
+## The map
+
+```{mermaid}
+%%| fig-width: 7.5
+flowchart TD
+    Q[What is your response?] --> C1[One continuous number<br/>per observation]
+    Q --> C2[A count<br/>0, 1, 2, ...]
+    Q --> C3[Yes / no<br/>present / absent]
+    Q --> C4[Many variables at once<br/>species or traits]
+
+    C1 --> IND{Observations grouped?<br/>same patch, tree, subject}
+    IND -- yes --> LMM[Linear mixed model<br/>Week 18]
+    IND -- no --> PRED{What predicts it?}
+    PRED -- nothing: compare to a set value --> T1[One-sample t-test<br/>Week 6]
+    PRED -- 2 groups --> T2[Two-sample or paired t-test<br/>Weeks 6-7]
+    PRED -- 3 or more groups --> A1[One-way ANOVA<br/>Week 12]
+    PRED -- two factors --> A2[Two-way ANOVA<br/>Weeks 13-14]
+    PRED -- one continuous x --> R1[Correlation or<br/>linear regression<br/>Week 10]
+    PRED -- several continuous x --> R2[Multiple regression<br/>+ AIC model selection<br/>Weeks 11, 17]
+    PRED -- a factor plus a<br/>continuous covariate --> AC[ANCOVA<br/>Week 15]
+
+    C2 --> P1[Poisson GLM<br/>Week 16]
+    P1 --> OD{Overdispersed?}
+    OD -- yes --> NB[Negative binomial GLM<br/>Week 16]
+    OD -- no --> P2[Keep the Poisson]
+
+    C3 --> LR[Logistic regression<br/>Week 16]
+
+    C4 --> GOAL{What do you want?}
+    GOAL -- summarize correlated traits --> PCA[PCA<br/>Weeks 19-20]
+    GOAL -- map community similarity --> NM[NMDS + cluster analysis<br/>Week 21]
+    GOAL -- test groups --> PM[PERMANOVA<br/>Weeks 20-21]
+    GOAL -- relate to the environment --> RDA[RDA or envfit<br/>Weeks 20-21]
+```
+
+If the residuals of a t-test or ANOVA are badly skewed or the variances are unequal, see **[When the assumptions fail](#when-the-assumptions-fail)** below.
+
+## One continuous response
+
+| Your question | Method | R | Where we did it |
+|----------------------|------------------|------------------|------------------|
+| Does the mean differ from a set value? | One-sample *t*-test | `t.test(y, mu = 10)` | [Week 6](content/t_tests/t_tests_lecture.qmd) |
+| Do two independent groups differ? | Two-sample *t*-test (Welch by default) | `t.test(y ~ group)` | [Week 6](content/t_tests/t_tests_lecture.qmd) |
+| Do two measurements on the **same** unit differ (before/after, sunny/shady side)? | Paired *t*-test | `t.test(before, after, paired = TRUE)` | [Week 6](content/t_tests/t_tests_lecture.qmd) |
+| Do three or more groups differ? Which ones? | One-way ANOVA, then Tukey or `emmeans` | `lm()`, `anova()`, `emmeans()` | [Week 12](content/analysis_of_variance/analysis_of_variance_lecture.qmd) |
+| Do two factors, and their interaction, affect the response? | Two-way (factorial) ANOVA | `lm(y ~ A * B)`, `car::Anova(type = 3)` | [Week 13](content/two_way_anova/two_way_anova_lecture.qmd), [14](content/two_way_anova_redux/two_way_anova_redux_lecture.qmd) |
+| Do two continuous variables vary together, with neither one the cause? | Pearson correlation (Spearman if not normal) | `cor.test()` | [Week 10](content/correlation_linear_models/correlation_linear_models_lecture.qmd) |
+| How much does *y* change per unit of *x*? | Linear regression | `lm(y ~ x)` | [Week 10](content/correlation_linear_models/correlation_linear_models_lecture.qmd) |
+| Several continuous predictors at once | Multiple regression | `lm(y ~ x1 + x2)`, `car::vif()` | [Week 11](content/multiple_regression/multiple_regression_lecture.qmd) |
+| Which of several hypotheses (models) does the data support best? | AIC / AICc model selection | `AIC()`, `MuMIn::AICc()` | [Week 17](content/model_selection/model_selection_lecture.qmd) |
+| Do groups differ after allowing for a covariate such as body size? | ANCOVA | `lm(y ~ x * group)`, then drop `x:group` if it is not significant | [Week 15](content/ancova/ancova_lecture.qmd) |
+| Observations nested in patches, sites or subjects | Linear mixed model | `lme4::lmer(y ~ trt + (1 \| patch))` | [Week 18](content/linear_mixed_models/linear_mixed_models_lecture.qmd) |
+
+## When the assumptions fail {#when-the-assumptions-fail}
+
+| Problem | First try | Then | Where we did it |
+|---------------------|---------------------|-------------------|-----------------|
+| Right-skewed data, such as mass or concentration | Log-transform, and report geometric means | Rank-based test | [Week 7](content/nonparametric_t_tests/nonparametric_t_tests_lecture.qmd) |
+| Unequal variances, two groups | Welch's *t*-test | | [Week 7](content/nonparametric_t_tests/nonparametric_t_tests_lecture.qmd) |
+| Not normal, two groups | Mann–Whitney *U* or Wilcoxon signed-rank (paired) | Permutation test | [Week 7](content/nonparametric_t_tests/nonparametric_t_tests_lecture.qmd) |
+| Not normal, three or more groups | Kruskal–Wallis, then Dunn's test | | [Week 12](content/analysis_of_variance/analysis_of_variance_lecture.qmd) |
+| The response is a count or a 0/1 | Do **not** transform it. Use a GLM with the right family. | | [Week 16](content/glm_logistic_regression/glm_logistic_regression_lecture.qmd) |
+| Residuals are not independent | Do **not** use a rank test. Model the grouping with a mixed model. | | [Week 18](content/linear_mixed_models/linear_mixed_models_lecture.qmd) |
+
+## Counts and yes/no responses
+
+| Your response | Method | R | Where we did it |
+|---------------------|---------------------|-------------------|-----------------|
+| Counts (species, individuals, eggs) | Poisson GLM, log link | `glm(y ~ x, family = poisson)` | [Week 16](content/glm_logistic_regression/glm_logistic_regression_lecture.qmd) |
+| Counts with variance much larger than the mean | Negative binomial GLM | `MASS::glm.nb(y ~ x)` | [Week 16](content/glm_logistic_regression/glm_logistic_regression_lecture.qmd) |
+| Presence/absence, alive/dead, 0/1 | Logistic regression, logit link | `glm(y ~ x, family = binomial)` | [Week 16](content/glm_logistic_regression/glm_logistic_regression_lecture.qmd) |
+
+Check a GLM with `performance::check_overdispersion()` and `DHARMa::simulateResiduals()`, not with a Shapiro–Wilk test on the raw residuals.
+
+## Many variables at once (multivariate)
+
+| Your goal | Method | R | Where we did it |
+|---------------------|---------------------|-------------------|-----------------|
+| Reduce many correlated **traits** or **environmental** variables to a few axes | PCA, on scaled variables | `prcomp(scale. = TRUE)`, `vegan::rda()` | [Week 19](content/pca_1/pca_1_lecture.qmd), [20](content/pca_2_vegan/pca_2_vegan_lecture.qmd) |
+| Map how similar **species communities** are | NMDS on Bray–Curtis dissimilarity | `vegan::metaMDS()` | [Week 21](content/nmds_cluster_analysis/nmds_cluster_analysis_lecture.qmd) |
+| Group sites by community similarity | Hierarchical cluster analysis | `hclust()`, `cutree()` | [Week 21](content/nmds_cluster_analysis/nmds_cluster_analysis_lecture.qmd) |
+| Do groups differ in multivariate composition? | PERMANOVA, plus a dispersion check | `vegan::adonis2()`, `betadisper()` | [Week 20](content/pca_2_vegan/pca_2_vegan_lecture.qmd), [21](content/nmds_cluster_analysis/nmds_cluster_analysis_lecture.qmd) |
+| How much of the community is explained by the environment? | RDA (constrained ordination), or fit vectors with `envfit` | `vegan::rda(spp ~ env)`, `envfit()` | [Week 20](content/pca_2_vegan/pca_2_vegan_lecture.qmd), [21](content/nmds_cluster_analysis/nmds_cluster_analysis_lecture.qmd) |
+
+## Planning a study
+
+| Your question | Method | Where we did it |
+|---------------------|---------------------|-----------------|
+| How many replicates do I need? | A priori power analysis, `pwr::pwr.t.test()` | [Week 8](content/power_and_error/power_and_error_lecture.qmd) |
+| What is my experimental unit? Do I need a control or a placebo? | Design before data | [Week 9](content/study_design_sampling/study_design_sampling_lecture.qmd) |
+
+## Beyond this course
+
+These come up all the time in ecology. Each line gives the usual method and a place to start. Most build directly on the GLMs and mixed models from weeks 16–18.
+
+| Your situation | Usual method | R package | Start here |
+|---------------------|---------------------|---------------|-----------------|
+| Counts in **two categorical variables** (habitat × species, a contingency table) | χ² test of independence, or Fisher's exact test | `chisq.test()`, `fisher.test()` | Whitlock & Schluter, Ch. 9 |
+| Observed frequencies against an expected ratio (e.g. 3:1) | χ² goodness-of-fit test | `chisq.test(p = )` | Whitlock & Schluter, Ch. 8 |
+| Counts **or** 0/1 data with grouping (plots in sites, repeated surveys) | Generalized linear mixed model (GLMM) | `lme4::glmer()`, `glmmTMB` | [GLMM FAQ](https://bbolker.github.io/mixedmodels-misc/glmmFAQ.html); Bolker et al. (2009) |
+| Counts with **more zeros** than a Poisson or negative binomial expects | Zero-inflated or hurdle model | `glmmTMB(ziformula = ~ 1)` | `glmmTMB` vignettes; `DHARMa::testZeroInflation()` |
+| Successes out of trials (seeds germinated out of 20) | Binomial GLM with `cbind(success, failure)` | `glm(family = binomial)` | The Week 16 logistic model, with a two-column response |
+| Proportions or percent cover that are **not** counts of trials | Beta regression | `glmmTMB(family = beta_family())`, `betareg` | Douma & Weedon (2019), *Methods in Ecology and Evolution* |
+| The same subjects measured over **time** (growth curves, repeated surveys) | Mixed model with random slopes, or a temporal correlation structure | `lmer(y ~ time + (time \| id))`, `nlme::lme(correlation = corAR1())` | [Mixed model structures vignette](vignettes/16_mixed_model_structures_vignette/mixed_model_structures.qmd); Zuur et al. (2009) |
+| A **non-linear** response (a hump, a threshold, a saturating curve) | Generalized additive model (GAM), or a non-linear model | `mgcv::gam(y ~ s(x))`, `nls()` | Pedersen et al. (2019), *PeerJ* |
+| Sites close together are more alike (**spatial autocorrelation**) | Add a spatial correlation structure or a spatial random effect | `nlme::gls(correlation = corExp())`, `glmmTMB`, `spaMM` | Dormann et al. (2007), *Ecography* |
+| **Time until** an event (death, emergence, germination) | Survival analysis | `survival::coxph()`, `survfit()` | `survival` package vignettes |
+| Species detected imperfectly (you may miss a species that is there) | Occupancy models | `unmarked` | MacKenzie et al., *Occupancy Estimation and Modeling* |
+| Many species at once, with their own responses to the environment | Joint species distribution models; multivariate GLMs | `mvabund`, `Hmsc` | Warton et al. (2015), *Trends in Ecology & Evolution* |
+| Prior information, or a model too complex for `lmer` | Bayesian models | `brms`, `rstanarm` | [Statistical Rethinking](https://xcelab.net/rm/) |
+
+More reading is on the [Helpful Links](links.qmd) page.

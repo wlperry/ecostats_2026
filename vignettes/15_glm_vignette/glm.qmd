@@ -38,6 +38,7 @@ library(janitor)       # clean_names()
 library(car)           # Anova()
 library(MASS)          # glm.nb()
 library(performance)   # check_overdispersion(), r2()
+library(DHARMa)        # simulateResiduals()
 
 g_df <- read_csv("data/galapagos_species_area.csv")
 
@@ -64,6 +65,7 @@ g_df %>%
 
 ```{r}
 #| label: step-2b-plot
+#| fig-alt: "Scatterplot of the number of plant species on each Galápagos island against the natural log of island area (km²), showing species richness increasing with island area."
 #| fig-width: 3.4
 #| fig-height: 3
 g_df %>%
@@ -102,6 +104,23 @@ nb_model <- glm.nb(n_species ~ log(area_km2), data = g_df)
 summary(nb_model)
 check_overdispersion(nb_model)
 ```
+
+### Step 5b: Check the residuals with DHARMa
+
+Ordinary residuals from a GLM are not expected to look normal, so a Shapiro-Wilk test on them means nothing. DHARMa simulates new data from the fitted model and turns each observation into a **scaled residual** between 0 and 1. If the model is right, those residuals are uniform: the Q-Q plot follows the line and the tests are not significant.
+
+```{r}
+#| label: step-5b-dharma
+#| fig-alt: "DHARMa residual plots for the negative binomial model of Galápagos plant species: a Q-Q plot of scaled residuals against the expected uniform distribution with tests for uniformity, dispersion and outliers, and a plot of scaled residuals against the model predictions with quantile lines."
+#| fig-width: 7
+#| fig-height: 3.5
+set.seed(123)
+sim_nb <- simulateResiduals(nb_model, n = 1000)
+plot(sim_nb)
+testDispersion(sim_nb, plot = FALSE)
+```
+
+Run the same lines on `poiss_model` and compare: the Poisson fails the dispersion test, the negative binomial should not.
 
 ### Step 6: Test and compare
 
@@ -170,12 +189,26 @@ exp(confint(lizard_model, "paratio"))    # 95% CI for the odds ratio
 r2(lizard_model)                         # pseudo-R²
 ```
 
+DHARMa works for 0/1 data too. One island at a time says little, so group the islands into bins of similar `paratio` before checking:
+
+```{r}
+#| label: step-11b-dharma
+#| fig-alt: "DHARMa residual plots for the Uta lizard logistic regression, with scaled residuals grouped into five bins of perimeter to area ratio: a Q-Q plot against the expected uniform distribution and a plot of the grouped residuals against the model predictions."
+#| fig-width: 7
+#| fig-height: 3.5
+set.seed(123)
+sim_lizard <- simulateResiduals(lizard_model, n = 1000)
+paratio_bin <- cut(polis_df$paratio, breaks = 5)
+plot(recalculateResiduals(sim_lizard, group = paratio_bin))
+```
+
 An odds ratio below 1 means the odds of presence **drop** as `paratio` rises: each 1-unit increase multiplies the odds by `r round(exp(coef(lizard_model)[2]), 2)`.
 
 ### Step 12: Plot the fitted curve
 
 ```{r}
 #| label: step-12-plot
+#| fig-alt: "Presence (1) or absence (0) of Uta lizards on each island plotted against the island's perimeter to area ratio, with a fitted logistic regression curve and its confidence band showing the probability of presence falling as the ratio increases."
 #| fig-width: 3.6
 #| fig-height: 3
 #| message: false

@@ -1,6 +1,6 @@
 # =============================================================================
 # 05_mutate.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: creating and transforming columns with mutate()
 # Focus: ecological and biological math — logarithms, exponents, unit
 # conversions, ratios, and applying regression equations to data frames.

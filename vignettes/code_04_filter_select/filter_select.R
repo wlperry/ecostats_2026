@@ -1,6 +1,6 @@
 # =============================================================================
 # 04_filter_select.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: subsetting rows with filter() and columns with select()
 # using the tidyverse / dplyr. Follows the R4DS (Wickham & Grolemund 2e)
 # approach to data manipulation.

@@ -1,6 +1,6 @@
 # =============================================================================
 # 17_quarto_basics.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: Quarto chunk options, inline R, and document settings.
 # This .R file is a companion to 17_quarto_basics.qmd which shows the
 # full Quarto syntax in context. Read the .qmd file alongside this one.

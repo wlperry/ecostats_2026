@@ -1,6 +1,6 @@
 # =============================================================================
 # 18_purrr.R
-# UMD Biostatistics — Bill Perry
+# UMD Ecological Statistics — Bill Perry
 # Reference script: iteration with purrr — map(), map_df(), and friends
 # Datasets: palmerpenguins, nycflights13, simulated multi-file scenarios
 # =============================================================================
