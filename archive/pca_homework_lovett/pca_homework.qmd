@@ -1,0 +1,208 @@
+---
+order: 20
+week: 14
+title: "Homework 8 — Principal Component Analysis"
+subtitle: "Covers PCA 1 (Introduction to PCA) and PCA 2 (PCA in vegan)"
+description: "Thirty-eight Catskill streams, ten things dissolved in the water. Find the main gradients in stream chemistry, then ask how much of it elevation explains."
+author: "Bill Perry"
+---
+
+[📥 Stream chemistry data](data/lovett_streams.csv){.btn .btn-primary download="lovett_streams.csv"} [📥 Answer sheet (.docx)](pca_answer_sheet.docx){.btn .btn-primary download="pca_answer_sheet.docx"}
+
+::: callout-note
+## 📚 Where these data come from
+
+**Book source:** Quinn, G.P. & Keough, M.J. (2002). *Experimental Design and Data Analysis for Biologists*. Cambridge University Press. Chapter 17, Box 17-1 (`lovett2.csv`). **Not from W&S or Gotelli**, so there is no assigned chapter to look up.
+
+**Original study:** Lovett, G.M., Weathers, K.C. & Sobczak, W.V. (2000). Nitrogen saturation and retention in forested watersheds of the Catskill Mountains, New York. *Ecological Applications* 10(1): 73–84.
+
+**What we changed:** we dropped the book's ready-made log columns (`LDOC`, `LCL`, `LH`) and its component scores (`COMPON1`–`COMPON3`), so you do both steps yourself. We trimmed the spaces from the stream names. The book cut the names to 12 characters, so some are short ("Broadst Holl").
+:::
+
+## The data
+
+38 forested streams in the Catskill Mountains, New York, each sampled for the same ten solutes. Concentrations are in µmol L⁻¹.
+
+| Column | What it is | Role |
+|-------------------|-----------------------------------------|------------|
+| `STREAM` | stream name | label |
+| `MAXELEV` | highest point of the watershed (m) | catchment |
+| `SAMPELEV` | elevation where the water was sampled (m) | catchment |
+| `LENGTH` | stream length (m) | catchment |
+| `AREA` | watershed area (ha) | catchment |
+| `NO3` | nitrate | chemistry |
+| `TON` | total organic nitrogen | chemistry |
+| `TN` | total nitrogen | chemistry |
+| `NH4` | ammonium | chemistry |
+| `DOC` | dissolved organic carbon | chemistry |
+| `SO4` | sulfate | chemistry |
+| `CL` | chloride | chemistry |
+| `CA` | calcium | chemistry |
+| `MG` | magnesium | chemistry |
+| `H` | hydrogen ion (acidity) | chemistry |
+
+**The question:** what are the main gradients in the chemistry of these streams, and does elevation explain them?
+
+## How this homework works
+
+You run a PCA on the ten chemistry columns, the same steps as the cobra lily activity. Use the `20_pca_2_vegan.R` skeleton and the week 14 lecture. The **twist** is twofold. Three of the solutes are badly skewed and need a log first. And in Part 8, instead of an ANOVA on the scores, you fit a **redundancy analysis**, the version of a PCA that is allowed to see an explanatory variable.
+
+- Start a new script, `scripts/hw8_stream_pca.R`, and put the data in `data/`.
+- Work through the Parts in order.
+- Answer the ten ✏️ questions on the **answer sheet**. Q9 is your final figure.
+
+```{r setup}
+#| message: false
+#| warning: false
+library(janitor)
+library(vegan)
+library(psych)
+library(corrplot)
+library(factoextra)
+library(broom)
+library(tidyverse)
+
+set.seed(42)   # parallel analysis and permutation tests are random
+```
+
+------------------------------------------------------------------------
+
+# Part 1 · Read the data
+
+Read `data/lovett_streams.csv` and run `clean_names()`. Make `stream_chem`, a data frame of the ten chemistry columns only (`no3` through `h`).
+
+```{r part1}
+
+```
+
+------------------------------------------------------------------------
+
+# Part 2 · Look before you transform
+
+Plot a histogram of each chemistry variable: `pivot_longer()` the ten columns, then `facet_wrap(~ name, scales = "free")`. Then get the skewness of each column with `sapply(stream_chem, skew)`.
+
+Make `stream_log`: the same ten columns, with `doc`, `cl` and `h` replaced by their `log10()`. Check the skewness again.
+
+```{r part2}
+
+```
+
+✏️ **Q1.** Which three variables are the most skewed before the log, and what are their skewness values after? A PCA on standardized data is a PCA on correlations. Why does one extreme stream distort a correlation, and so the PCA?
+
+------------------------------------------------------------------------
+
+# Part 3 · Is a PCA worth doing?
+
+On `stream_log`: a `corrplot()` of the correlation matrix, then `KMO()`.
+
+```{r part3}
+
+```
+
+✏️ **Q2.** Report the overall KMO. How does it compare with the cobra lilies (0.76)? Name the two strongest correlations in the plot. Do you think a PCA is worth doing here? Say why in one or two sentences.
+
+------------------------------------------------------------------------
+
+# Part 4 · Run the PCA
+
+Run `prcomp(stream_log, scale. = TRUE)` and look at `summary()` and the eigenvalues (`sdev^2`).
+
+```{r part4}
+
+```
+
+✏️ **Q3.** What share of the variance do PC1 and PC2 hold together? The **last** eigenvalue is almost zero. Look at what `tn` measures and at the three columns before it. Explain why one of the ten dimensions has almost no variance. Fit `lm(tn ~ no3 + ton + nh4)` and give its R² to back up your answer.
+
+------------------------------------------------------------------------
+
+# Part 5 · How many components?
+
+Use the Kaiser rule, the broken stick (`bstick()` on an `rda()` fit) and parallel analysis (`fa.parallel(..., fa = "pc")`). Draw the scree plot with `fviz_eig()`.
+
+```{r part5}
+
+```
+
+✏️ **Q4.** Fill in the table, then say how many components you would keep, and why.
+
+```
+rule                  components kept
+Kaiser (eigenvalue > 1)
+broken stick
+parallel analysis
+your choice
+```
+
+------------------------------------------------------------------------
+
+# Part 6 · Read the axes
+
+Print the loadings for PC1 and PC2, rounded to 2 places. Run `fviz_contrib()` for axes 1 and 2.
+
+```{r part6}
+
+```
+
+✏️ **Q5.** Give PC1 and PC2 each a name. For each one, list the variables at its **positive** end and its **negative** end. Hint: calcium and magnesium neutralize acid, and `h` *is* acidity.
+
+------------------------------------------------------------------------
+
+# Part 7 · A PCA is an RDA with nothing on the right
+
+Fit `stream_rda <- rda(stream_log, scale = TRUE)`. Compare `eigenvals(stream_rda)` with your `prcomp` eigenvalues. Then correlate the PC1 site scores from the two fits: `scores(stream_rda, display = "sites", choices = 1)` against your `prcomp` scores.
+
+```{r part7}
+
+```
+
+✏️ **Q6.** Are the eigenvalues the same? What is the correlation between the two PC1 scores? The numbers in the two score columns are not identical. What differs between them, and why does that not change the picture?
+
+------------------------------------------------------------------------
+
+# Part 8 · Does elevation explain the chemistry?
+
+Answer it two ways.
+
+1.  **PCA, then a regression.** Add the scores to the data with `augment()` and fit `lm(.fittedPC1 ~ sampelev)`. Report the R².
+2.  **RDA: constrain the axes.** Fit `elev_rda <- rda(stream_log ~ sampelev, data = streams, scale = TRUE)`. Print it, get `RsquareAdj()`, and test it with `anova(elev_rda, permutations = 999)`. Then draw `plot(elev_rda, scaling = 2)`.
+
+```{r part8}
+
+```
+
+✏️ **Q7.** What share of the chemistry does `sampelev` explain in the RDA (the "Constrained" proportion), and what are the pseudo-*F* and *p*? The regression R² on PC1 is a much bigger number. Explain why the two numbers measure different things. Hint: how much of the total variance is in PC1 to begin with?
+
+✏️ **Q8.** In the RDA biplot, which solutes point the same way as the elevation arrow, and which point away? Write one sentence on how stream chemistry changes as you go up the mountain. Lovett et al. were studying nitrogen saturation. Does nitrate go up or down with elevation?
+
+------------------------------------------------------------------------
+
+# Part 9 · The final figure
+
+One publication-quality PCA biplot, with axis labels, a theme and readable sizing. Build it in `ggplot()`, as in section 10 of the activity:
+
+- the streams as points, **colored by sampling elevation** (a continuous color scale)
+- the loading arrows for the ten solutes, with labels
+- axes named for what they mean, with the percent of variance on each
+
+Save it with `ggsave()`.
+
+```{r part9}
+
+```
+
+✏️ **Q9.** Paste your final figure into the answer sheet.
+
+------------------------------------------------------------------------
+
+# Part 10 · Write it up
+
+✏️ **Q10.** A results paragraph of 4–5 sentences: the transformation, the percent of variance on PC1 and PC2 and what each axis means, how many components you kept and by which rule, then the RDA on elevation (proportion constrained, pseudo-*F*, *p*).
+
+------------------------------------------------------------------------
+
+# What to turn in
+
+1.  **The answer sheet** (Word) with Q1–Q10 answered and your figure pasted in at Q9.
+2.  **Your script**, `hw8_stream_pca.R`. It must run top to bottom. It is not graded line by line, but an answer your script can't reproduce earns no credit.
+
+**Points:** 30, 3 per question. **3** great: correct and fully explained. **2** good: the right idea with a piece missing or a small error. **1** ok: attempted, but mostly wrong or unexplained. **0**: missing.

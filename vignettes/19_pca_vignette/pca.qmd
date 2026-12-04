@@ -1,0 +1,159 @@
+---
+order: 20
+week: 14
+title: "Principal Component Analysis"
+subtitle: "PCA"
+description: "Checking correlations, running PCA with prcomp(), choosing how many components to keep, reading loadings, scores and the biplot, and testing site differences on the scores, using the cobra lily (Darlingtonia) data from lecture."
+resources: ["pca.R", "data/darlingtonia.csv"]
+author: "Bill Perry"
+---
+
+[📥 Download the R script](pca.R){.btn .btn-primary download="pca.R"}
+[📊 Download the data](data/darlingtonia.csv){.btn .btn-secondary download="darlingtonia.csv"}
+
+## What PCA does
+
+PCA takes many correlated variables and rotates them into new, **uncorrelated** axes called principal components (PCs). PC1 points along the direction of greatest variation, PC2 the next greatest at right angles to PC1, and so on. If the first two or three PCs capture most of the variation, you can plot and analyze them instead of every variable.
+
+- **Eigenvalue**: the variance captured by a PC.
+- **Loadings** (eigenvectors): how much each original variable contributes to a PC.
+- **Scores**: where each observation falls on the new axes.
+
+PCA is **descriptive**: on its own there is no *p*-value. It assumes roughly linear relationships among the variables.
+
+**Data:** ten morphological traits of 87 cobra lilies (*Darlingtonia californica*, a carnivorous pitcher plant) from four sites in the Siskiyou Mountains, Oregon (Ellison & Farnsworth; Gotelli & Ellison Ch. 12). Site is **not** used to build the PCA; we use it afterwards, to color the plot and to test.
+
+## Step 1: Load packages and data
+
+```{r}
+#| label: step-1-load
+#| message: false
+library(tidyverse)
+library(janitor)      # clean_names()
+library(psych)        # pairs.panels(), KMO()
+library(factoextra)   # fviz_eig(), fviz_pca_var(), fviz_pca_biplot()
+
+darlingtonia <- read_csv("data/darlingtonia.csv", show_col_types = FALSE) %>%
+  clean_names()
+
+darl_numeric <- darlingtonia %>%
+  dplyr::select(where(is.numeric))
+
+head(darl_numeric)
+```
+
+## Step 2: Do the traits correlate?
+
+PCA is only useful if the variables are correlated. `pairs.panels()` shows scatterplots below the diagonal, each trait's distribution on it, and *r* above it.
+
+```{r}
+#| label: step-2-pairs
+#| fig-width: 7
+#| fig-height: 6
+pairs.panels(darl_numeric, gap = 0, ellipses = FALSE, pch = ".")
+```
+
+```{r}
+#| label: step-2b-kmo
+KMO(darl_numeric)$MSA
+```
+
+The size traits (height, mouth, wings, the three masses) correlate strongly; tube and keel diameter form a second block. KMO compares each correlation with the partial correlation left after removing the other traits: above 0.6 is acceptable, above 0.8 good.
+
+## Step 3: Run the PCA
+
+The traits are on very different scales (height in hundreds of mm, wing mass in hundredths of a gram), so center **and** scale them. `prcomp()` does both.
+
+```{r}
+#| label: step-3-pca
+darl_pca <- prcomp(darl_numeric, center = TRUE, scale. = TRUE)
+
+summary(darl_pca)
+```
+
+**Reading the output:** *Proportion of Variance* is each PC's share; *Cumulative Proportion* adds them up.
+
+## Step 4: How many PCs to keep?
+
+```{r}
+#| label: step-4-eigen
+eigenvalues <- darl_pca$sdev^2
+round(eigenvalues, 2)
+```
+
+```{r}
+#| label: step-4b-scree
+#| fig-width: 5
+#| fig-height: 3.5
+fviz_eig(darl_pca, addlabels = TRUE)
+```
+
+Common rules: keep PCs with eigenvalue > 1 (Kaiser: **`r sum(eigenvalues > 1)`** here), keep PCs before the "elbow" in the scree plot, or keep enough to explain ~80%. The first three PCs explain `r round(100 * sum(eigenvalues[1:3]) / sum(eigenvalues), 1)`%, so we keep three.
+
+## Step 5: Loadings: what do the PCs mean?
+
+```{r}
+#| label: step-5-loadings
+round(darl_pca$rotation[, 1:3], 2)
+```
+
+- **PC1**: almost every trait loads with the same sign: PC1 is overall **plant size**. The signs here are negative, so a **high** PC1 score means a **small** plant. The sign of a PC is arbitrary; only the relative signs within a PC matter.
+- **PC2**: dominated by `tube_diam` and `keel_diam`: **tube girth**.
+- **PC3**: led by `wingsprea`: the spread of the **fishtail** appendage.
+
+```{r}
+#| label: step-5b-var-plot
+#| fig-width: 5
+#| fig-height: 5
+fviz_pca_var(darl_pca, col.var = "contrib", repel = TRUE)
+```
+
+Arrows pointing the same way are positively correlated; longer arrows are better represented by these two PCs.
+
+## Step 6: Scores and the biplot
+
+```{r}
+#| label: step-6-biplot
+#| fig-width: 6
+#| fig-height: 5
+fviz_pca_biplot(darl_pca,
+                geom.ind = "point",
+                habillage = darlingtonia$site,
+                addEllipses = TRUE,
+                col.var = "black",
+                repel = TRUE)
+```
+
+Points are plants, arrows are traits. A plant out along an arrow is high in that trait. Site **HD** sits to the right: small in everything.
+
+## Step 7: Test the sites on the scores
+
+The scores are ordinary numbers, so you can analyze them like any response.
+
+```{r}
+#| label: step-7-scores
+scores_df <- as_tibble(darl_pca$x) %>%
+  mutate(site = darlingtonia$site)
+
+pc1_aov <- aov(PC1 ~ site, data = scores_df)
+summary(pc1_aov)
+```
+
+```{r}
+#| label: step-7b-means
+scores_df %>%
+  group_by(site) %>%
+  summarise(mean_pc1 = mean(PC1), n = n())
+```
+
+```{r}
+#| label: pc1-anova-values
+#| include: false
+pc1_tab <- summary(pc1_aov)[[1]]
+```
+
+## Step 8: Write it up
+
+> Ten morphological traits of `r nrow(darlingtonia)` *Darlingtonia californica* plants were standardized and analysed by PCA on the correlation matrix. Three components (eigenvalue > 1) explained `r round(100 * sum(eigenvalues[1:3]) / sum(eigenvalues), 1)`% of the variation: PC1 (`r round(100 * eigenvalues[1] / sum(eigenvalues), 1)`%) reflected overall plant size, PC2 (`r round(100 * eigenvalues[2] / sum(eigenvalues), 1)`%) tube girth, and PC3 (`r round(100 * eigenvalues[3] / sum(eigenvalues), 1)`%) fishtail spread. Sites differed in size (ANOVA on PC1 scores, *F*~`r pc1_tab$Df[1]`,`r pc1_tab$Df[2]`~ = `r round(pc1_tab[["F value"]][1], 1)`, *p* < 0.001), with HD plants the smallest.
+
+Report whether variables were standardized, the variance explained by each retained PC, how you chose how many to keep, what the loadings mean, and show the biplot.

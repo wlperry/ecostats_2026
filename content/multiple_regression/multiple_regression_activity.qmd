@@ -1,0 +1,343 @@
+---
+order: 11
+week: 7
+title: "Activity: Multiple Regression"
+subtitle: "Several predictors"
+description: "In-class activity on Loyn's Victorian forest-bird data: a worked two-predictor model first, a partial slope built by hand and read off a partial regression plot, partial R² with sensemakr, then all six at once, collinearity, model choice, and setting a factor's reference level with fct_relevel()."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 11: Multiple Regression
+
+### Today's Objectives
+
+1.  Fit predictors **one at a time**, then build one clean **two-predictor model** and read each slope as "holding the other **constant**"
+2.  Build a **partial slope by hand** and find it on a **partial regression plot** (`avPlots()`)
+3.  Measure each predictor's share with **partial R²** (`partial_r2()`)
+4.  Put **all six** predictors in and see why slopes change: **correlated predictors** and **VIF**
+5.  Choose between models with `anova()` and **AIC**
+6.  Check the **assumptions** of a multiple regression
+7.  Turn a categorical predictor into a **factor** and set its **reference level** with `fct_relevel()`
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/11_multiple_regression.R){.btn .btn-primary download="11_multiple_regression.R"} [📥 Bird data](data/loyn_birds.csv){.btn .btn-primary download="loyn_birds.csv"} [📥 Tools script (.R)](themes_functions/r_themes_and_functions.R){.btn .btn-primary download="r_themes_and_functions.R"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/11_multiple_regression.R`, the `.csv` in your `data/` folder, and the tools script in `themes_functions/`.
+-   Install anything you are missing first: `install.packages(c("car", "sensemakr"))`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the bird data.
+-   **The AIC table (Section 6) and the final figure (Section 9) are written for you.** You run them and read them.
+-   The **Q** prompts are **things to think about**. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · One predictor, then two | 1–4 | 35 |
+| 2 · All six, and why it changed | 5–6 | 30 |
+| 3 · Assumptions, factors, figure | 7–9 | 40 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+The lecture's dataset: **56 remnant forest patches** in Victoria, Australia, from Loyn (1987). Bird `abundance` is the response, and six patch characteristics are the candidate predictors.
+
+The order matters today. You fit the predictors **one at a time**, then build **one clean two-predictor model** and read it carefully: that is the worked example. Only then do you put **all six** in at once and watch what happens.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — One predictor, then two *(after lecture Parts 1–3)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(tidyverse)
+library(car)        # avPlots(), vif()
+library(sensemakr)  # partial_r2()
+
+source("themes_functions/r_themes_and_functions.R")
+
+options(scipen = 999)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+# Loyn (1987): 56 forest patches in Victoria, Australia
+bird_df <- read_csv("data/loyn_birds.csv") %>%
+  mutate(log_area        = log10(area_ha),
+         log_dist        = log10(dist_m),
+         log_dist_larger = log10(dist_larger_m))
+
+bird_df
+```
+
+✏️ **Q1:** Why are area and the two distances logged? Look at the range of `area_ha`.
+
+# Section 2 · One predictor at a time
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 One predictor at a time ---------------------------
+summary(lm(abundance ~ log_area, data = bird_df))
+
+summary(lm(abundance ~ grazing, data = bird_df))
+
+summary(lm(abundance ~ year_isolated, data = bird_df))
+```
+
+Three separate simple regressions: one response, one predictor each.
+
+✏️ **Q2:** Note the slope and *p* for each. How many are significant?
+
+# Section 3 · Two predictors: the worked example
+
+Area and grazing were the two strongest predictors on their own. Put **both** in one model. This is the whole idea of multiple regression in its simplest form: one response, two predictors, two slopes.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 Two predictors ------------------------------------
+reduced_model <- lm(abundance ~ log_area + grazing, data = bird_df)
+
+summary(reduced_model)
+
+confint(reduced_model)
+```
+
+✏️ **Q3:** Write the fitted equation out, with the numbers in it: abundance = \_\_\_ + \_\_\_ × log_area + \_\_\_ × grazing.
+
+✏️ **Q4:** Read each slope as a sentence. The phrase you need is *"holding the other predictor constant."*
+
+Notice that **both slopes shrank** compared with Section 2: area from about 9.8 to 6.9, grazing from about −5.0 to −2.9. Section 5 is about why.
+
+# Section 4 · A partial slope, built by hand
+
+**What "holding grazing constant" actually does.** Nobody found patches with identical grazing. The model removes everything grazing can predict from **both** abundance and area, then fits a simple regression to what is left. Build it yourself:
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 A partial slope, built by hand --------------------
+abund_resid <- residuals(lm(abundance ~ grazing, data = bird_df))
+area_resid  <- residuals(lm(log_area ~ grazing, data = bird_df))
+
+lm(abund_resid ~ area_resid)
+
+avPlots(reduced_model)
+
+partial_r2(reduced_model)
+```
+
+`avPlots()` draws that leftovers-on-leftovers scatter for every predictor: these are the **partial regression plots**. `partial_r2()` from `sensemakr` gives the R² of each panel, the share of what the *other* predictor left unexplained.
+
+✏️ **Q5:** Compare the slope of `abund_resid ~ area_resid` with the `log_area` slope from Section 3. What do you see?
+
+✏️ **Q6:** Record the partial R² for each predictor, then finish the sentence for `log_area`: "Of the variation in abundance that grazing cannot explain, log_area explains \_\_\_%."
+
+✏️ **Q7:** Read the `log_area` slope out loud as a full sentence: the condition, "each tenfold increase in area", the number of birds, and the 95% CI from `confint(reduced_model)`.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — All six, and why it changed *(after lecture Parts 4–5)*
+
+# Section 5 · All six at once, and why it changed
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 All six at once, and why it changed ---------------
+full_model <- lm(abundance ~ log_area + log_dist +
+                   log_dist_larger + year_isolated +
+                   grazing + altitude_m,
+                 data = bird_df)
+
+summary(full_model)
+
+bird_df %>%
+  select(log_area, log_dist, log_dist_larger,
+         year_isolated, grazing, altitude_m) %>%
+  cor() %>%
+  round(2)
+
+vif(full_model)
+```
+
+✏️ **Q8:** Which predictors are still significant, and what happened to grazing? Compare its slope alone, in the two-predictor model, and here.
+
+✏️ **Q9:** All three grazing slopes came from the same 56 patches. Is any of them wrong? Say what each one is actually measuring.
+
+✏️ **Q10:** Find the two most strongly correlated predictors, and say in one sentence what that correlation means on the ground.
+
+✏️ **Q11:** All the VIFs are small. Does that mean collinearity is not a problem here?
+
+# Section 6 · Which model do you keep?
+
+**▶ Type this yourself:** test whether the four extra predictors earned anything, then see how much each of the six contributes once the other five are in.
+
+``` r
+# ---- 6 Which model do you keep? --------------------------
+anova(reduced_model, full_model)
+
+partial_r2(full_model)
+```
+
+Then the AIC comparison, *written for you in the skeleton — run it and read it:*
+
+``` r
+tibble(
+  model  = c("six predictors", "log_area + grazing"),
+  adj_r2 = c(summary(full_model)$adj.r.squared,
+             summary(reduced_model)$adj.r.squared),
+  AIC    = c(AIC(full_model), AIC(reduced_model))
+)
+```
+
+✏️ **Q12:** Do `anova()` and AIC agree? Which model do you keep?
+
+✏️ **Q13:** Rank the six by partial R². Grazing's is small. Using Section 5, is that because grazing does nothing, or because it overlaps with area?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Assumptions, factors and the figure *(after lecture Parts 6–7)*
+
+# Section 7 · Check the assumptions
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 7 Check the assumptions -----------------------------
+par(mfrow = c(2, 2))
+plot(reduced_model)
+par(mfrow = c(1, 1))
+
+shapiro.test(residuals(reduced_model))
+```
+
+✏️ **Q14:** One line per assumption: linearity, equal variance, normality (Shapiro *p*), influential points.
+
+# Section 8 · Grazing as a factor
+
+Grazing has been a number, 1 to 5, which forces every step to cost the same. Now let it be a **category** so each level is estimated separately.
+
+**▶ Type this yourself:** make it a factor and look at the order R chose, then put the least-grazed level first instead.
+
+``` r
+# ---- 8 Grazing as a factor -------------------------------
+bird_df <- bird_df %>%
+  mutate(grazing_class = factor(grazing_class))
+
+levels(bird_df$grazing_class)
+
+summary(lm(abundance ~ log_area + grazing_class, data = bird_df))
+
+bird_df <- bird_df %>%
+  mutate(grazing_class = fct_relevel(grazing_class,
+                                     "minimal", "light", "moderate",
+                                     "heavy", "intense"))
+
+levels(bird_df$grazing_class)
+
+grazing_model <- lm(abundance ~ log_area + grazing_class, data = bird_df)
+
+summary(grazing_model)
+```
+
+✏️ **Q15:** Which level is R using as the reference in the first fit, and why did it pick that one?
+
+✏️ **Q16:** Write down the four grazing coefficients and their *p*-values from the second fit.
+
+✏️ **Q17:** The R² and F-statistic are identical in both fits: only the coefficients moved. Given that, what did fitting grazing as the *number* 1–5 (one slope of about −2.9 birds per step, back in Section 3) hide from you?
+
+# Section 9 · The final figure
+
+*Written for you in the skeleton — run it, read it, and save it.*
+
+``` r
+# ---- 9 The final figure ----------------------------------
+final_plot <- ggplot(bird_df, aes(log_area, abundance,
+                                  colour = grazing_class)) +
+  geom_point(size = 2.5) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(
+    title = "Bird abundance rises with patch area and falls under intense grazing",
+    subtitle = "56 remnant forest patches, Victoria, Australia (Loyn 1987)",
+    x = "log10 patch area (ha)",
+    y = "Bird abundance",
+    colour = "Grazing"
+  ) +
+  theme_regular(base_size = 12)
+
+final_plot
+
+ggsave(
+  "figures/bird_regression.pdf",
+  plot   = final_plot,
+  width  = 7,
+  height = 4.5,
+  units  = "in"
+)
+```
+
+Make a `figures/` folder first if you do not have one.
+
+✏️ **Q18:** Open the PDF and check the legend order runs minimal → intense, not alphabetically.
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you can:
+
+- [ ] Fit a two-predictor model and read each partial slope as "holding the other constant"
+- [ ] Build a partial slope by hand, find it on a partial regression plot with `avPlots()`, and say it out loud with its condition, units and CI
+- [ ] Measure each predictor's contribution with `partial_r2()` from `sensemakr`
+- [ ] Explain why a slope changes when another predictor joins the model
+- [ ] Read a correlation matrix and `vif()` output
+- [ ] Say what a dataset cannot separate, rather than that a predictor "has no effect"
+- [ ] Drop predictors and test whether it cost anything, with `anova()` and with AIC
+- [ ] Turn a categorical predictor into a factor and set its reference level with `fct_relevel()`
+- [ ] Export a labelled figure to PDF
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** a multiple-regression slope is the effect of one predictor **holding the others constant**, so it changes when the other predictors change. Read it with its condition, and say what the data cannot separate.
+
+------------------------------------------------------------------------
+
+# Homework
+
+**[Homework 3 — Correlation & Regression](../../homeworks/regression_homework/regression_homework.qmd)**
+
+Covers Correlation vs Linear Models and today. **Seventy-three North American grasslands**: a correlation, a simple regression whose residuals send you to a transformation, then temperature and latitude, two predictors so tangled that adding one reverses the sign of the other.
+
+**Data:** [`grassland_c3.csv`](../../homeworks/regression_homework/data/grassland_c3.csv), from Quinn & Keough, Box 6.1 (`paruelo.csv`); originally Paruelo & Lauenroth (1996), *Ecological Applications*. Ten questions, answered on the Word answer sheet linked from the homework page.
+
+Start a new script for it.

@@ -1,0 +1,336 @@
+---
+order: 21
+week: 15
+title: "Activity: NMDS & Cluster Analysis"
+subtitle: "Ordinating and testing the Doubs fish"
+description: "Hands-on activity on the Doubs River fish: compare Euclidean and Bray–Curtis distances, run an NMDS with metaMDS(), check stress and the Shepard diagram, choose the number of dimensions, cluster the sites with hclust(), test reaches with PERMANOVA and betadisper(), fit environmental vectors with envfit(), and make a finished NMDS figure."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 21: NMDS & Cluster Analysis
+
+### Today's Objectives
+
+1.  See why Euclidean distance fails on species data, and what Bray–Curtis does instead
+2.  Run an **NMDS** with `metaMDS()` and judge it by its **stress** and **Shepard diagram**
+3.  Choose the number of dimensions
+4.  Draw the NMDS map with sites and species
+5.  **Cluster** the sites and compare the clusters with the map
+6.  Test the reaches with **PERMANOVA**, and check **dispersion** with `betadisper()`
+7.  Put the **environment** on the map with `envfit()`
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/21_nmds_cluster_analysis.R){.btn .btn-primary download="21_nmds_cluster_analysis.R"} [📥 Fish data](data/DoubsSpe.csv){.btn .btn-primary download="DoubsSpe.csv"} [📥 Environment data](data/DoubsEnv.csv){.btn .btn-primary download="DoubsEnv.csv"}
+
+-   Save the skeleton as `scripts/21_nmds_cluster_analysis.R` and both CSVs in `data/`.
+-   You need **vegan** (from last week) and **ggrepel**: `install.packages("ggrepel")`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, on made-up names. Type the real line **under** it, using the fish.
+-   **Section 9 has no code on this page.** You run the Section 7 PERMANOVA again, with a different predictor, yourself.
+-   The **Q** prompts are **things to think about**. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Distances and the NMDS | 1–5 | 55 |
+| 2 · Groups and tests | 6–10 | 50 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+`metaMDS()` prints a line for every random start it tries. That is normal; it is showing its work.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Weeks 13 and 14 were PCA: continuous traits, Euclidean distance, straight-line relationships. Species counts break all three.
+
+| Question | Tool today |
+|---------------------------|------------------------------------|
+| How different are two sites? | `vegdist(..., "bray")` |
+| Where do the sites sit relative to each other? | `metaMDS()`, `stressplot()` |
+| Which sites group together? | `hclust()`, `cutree()` |
+| Do the reaches differ? | `adonis2()` (PERMANOVA), `betadisper()` |
+| What lines up with the pattern? | `envfit()` |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Distances and the NMDS *(after lecture Parts 1–5)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(vegan)      # vegdist(), metaMDS(), adonis2(), betadisper(), envfit()
+library(ggrepel)    # labels that don't overlap
+library(tidyverse)
+
+# ---- 1 The data ------------------------------------------
+doubs_spe <- read_csv("data/DoubsSpe.csv", show_col_types = FALSE) %>%
+  rename(site = 1)
+
+doubs_env <- read_csv("data/DoubsEnv.csv", show_col_types = FALSE) %>%
+  rename(site = 1) %>%
+  mutate(reach = cut(das, breaks = c(-Inf, 100, 250, Inf),
+                     labels = c("Upstream", "Midstream", "Downstream")))
+
+# the community table: numbers only, one row per site
+fish <- doubs_spe %>%
+  select(-site)
+
+dim(fish)
+```
+
+`das` is distance from the source in km. The three reaches are **our** cut, at 100 and 250 km. The fish are scored in abundance classes from 0 to 5.
+
+# Section 2 · Two distances
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 Two distances -------------------------------------
+# share of the table that is zero
+mean(fish == 0)
+
+fish_bray <- vegdist(fish, method = "bray")
+fish_euc  <- dist(fish)
+
+# the source (1), its neighbour (2), and a polluted site (22)
+fish[c(1, 2, 22), colSums(fish[c(1, 2, 22), ]) > 0]
+
+as.matrix(fish_euc)[1, c(2, 22)]
+as.matrix(fish_bray)[1, c(2, 22)]
+```
+
+✏️ **Q1:** Do sites 1 and 22 share any species? Which site does **Euclidean** distance put closer to site 1, site 2 or site 22? Which does **Bray–Curtis**?
+
+✏️ **Q2:** What do sites 1 and 22 have in common that fools the Euclidean distance?
+
+# Section 3 · Run the NMDS
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 Run the NMDS --------------------------------------
+set.seed(42)
+fish_nmds <- metaMDS(fish, distance = "bray",
+                     k = 2, trymax = 100)
+
+fish_nmds
+fish_nmds$stress
+
+stressplot(fish_nmds)
+```
+
+`metaMDS()` computes Bray–Curtis itself from the species table, tries many random starting maps, and keeps the one with the lowest **stress**. `set.seed()` makes your random starts the same as everyone else's.
+
+✏️ **Q3:** What is the stress? Using Clarke's rules from the lecture, is the map excellent, good, usable or doubtful?
+
+✏️ **Q4:** In the Shepard diagram, what is one point? What would a bad NMDS look like on this plot?
+
+# Section 4 · How many dimensions?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 How many dimensions? ------------------------------
+set.seed(42)
+nmds_k1 <- metaMDS(fish, distance = "bray", k = 1,
+                   trymax = 50, trace = 0)
+set.seed(42)
+nmds_k3 <- metaMDS(fish, distance = "bray", k = 3,
+                   trymax = 50, trace = 0)
+
+c(k1 = nmds_k1$stress, k2 = fish_nmds$stress, k3 = nmds_k3$stress)
+```
+
+`trace = 0` hides the progress lines.
+
+✏️ **Q5:** How much does stress fall from 1 to 2 dimensions, and from 2 to 3? Is the third dimension worth having?
+
+# Section 5 · The map
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 The map -------------------------------------------
+nmds_df <- as_tibble(scores(fish_nmds, display = "sites")) %>%
+  bind_cols(doubs_env)
+
+spp_df <- as_tibble(scores(fish_nmds, display = "species"),
+                    rownames = "species")
+
+ggplot(nmds_df, aes(NMDS1, NMDS2)) +
+  geom_text(data = spp_df, aes(label = species), colour = "grey55") +
+  geom_point(aes(colour = reach)) +
+  geom_text_repel(aes(label = site)) +
+  coord_fixed()
+```
+
+`coord_fixed()` keeps one unit the same length on both axes. On an NMDS map distance is the only thing that matters, so the map must not be stretched.
+
+✏️ **Q6:** Which species codes sit with the upstream sites, and which with the downstream sites? Look up three of them in the lecture's species table.
+
+✏️ **Q7:** Which three sites sit apart from the rest? Are they upstream or downstream?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — Groups and tests *(after lecture Parts 6–10)*
+
+# Section 6 · Cluster analysis
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 Cluster analysis ----------------------------------
+fish_clust <- hclust(fish_bray, method = "average")
+
+plot(fish_clust, hang = -1)
+rect.hclust(fish_clust, k = 3)
+
+nmds_df <- nmds_df %>%
+  mutate(cluster = factor(cutree(fish_clust, k = 3)))
+
+table(nmds_df$cluster, nmds_df$reach)
+```
+
+`hclust()` joins the two most similar sites, then the next most similar, until everything is one tree. `cutree()` cuts it into **k** groups.
+
+✏️ **Q8:** Do the three clusters match our three reaches? Where do they disagree?
+
+# Section 7 · PERMANOVA and dispersion
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 7 PERMANOVA and dispersion --------------------------
+set.seed(42)
+adonis2(fish ~ reach, data = doubs_env, permutations = 999)
+
+fish_disp <- betadisper(fish_bray, doubs_env$reach)
+set.seed(42)
+permutest(fish_disp, permutations = 999)
+boxplot(fish_disp)
+
+# ANOSIM, so you can read it in older papers
+set.seed(42)
+anosim(fish_bray, doubs_env$reach, permutations = 999)
+```
+
+`adonis2()` is PERMANOVA: it uses Bray–Curtis by default and a formula just like `lm()`. `betadisper()` asks whether the groups differ in **spread**, which would make a PERMANOVA result hard to read.
+
+✏️ **Q9:** Report R², pseudo-*F* and *p* for reach. What share of the variation in the fish communities does reach explain?
+
+✏️ **Q10:** Is the dispersion similar among reaches? So is the PERMANOVA result about **location**, **spread**, or both?
+
+✏️ **Q11:** Why is *p* = 0.001 and not smaller?
+
+# Section 8 · Environment on the map
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 8 Environment on the map ----------------------------
+set.seed(42)
+fish_envfit <- envfit(fish_nmds, doubs_env %>% select(das:dbo),
+                      permutations = 999)
+fish_envfit
+
+plot(fish_nmds, display = "sites")
+plot(fish_envfit, p.max = 0.05)
+```
+
+`p.max = 0.05` draws only the arrows with *p* \< 0.05.
+
+✏️ **Q12:** Which variable has the highest r²? Which variable has no relationship with the map?
+
+✏️ **Q13:** Which arrows point toward the three odd sites from Q7? What does that tell you about those sites?
+
+# Section 9 · PERMANOVA on oxygen *(you write this one)*
+
+No code here. Copy the `adonis2()` line from Section 7 and change it so the predictor is **dissolved oxygen** (`oxy`), a number instead of a group. Remember `set.seed(42)` first.
+
+✏️ **Q14:** Report R², pseudo-*F* and *p* for `oxy`. Does oxygen explain more or less of the fish community than reach did?
+
+*If you have time:* try `adonis2(fish ~ das + oxy, data = doubs_env, by = "margin")`. Does oxygen still matter once distance from the source is in the model?
+
+# Section 10 · The final figure
+
+The finished NMDS map: sites coloured by **cluster**, with the significant environmental arrows. This one gets the full treatment.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 10 The final figure ---------------------------------
+# significant arrows only; x 1.3 stretches them to fit the map
+env_arrows <- as_tibble(scores(fish_envfit, "vectors") * 1.3,
+                        rownames = "var") %>%
+  filter(fish_envfit$vectors$pvals < 0.05)
+
+ggplot(nmds_df, aes(NMDS1, NMDS2)) +
+  geom_point(aes(colour = cluster), size = 2.5) +
+  geom_text_repel(aes(label = site), size = 3) +
+  geom_segment(data = env_arrows,
+               aes(x = 0, y = 0, xend = NMDS1, yend = NMDS2),
+               arrow = arrow(length = unit(0.2, "cm"))) +
+  geom_text_repel(data = env_arrows, aes(label = var),
+                  colour = "grey30") +
+  labs(x = "NMDS1", y = "NMDS2", colour = "Cluster",
+       caption = "Bray-Curtis, stress = 0.07") +
+  coord_fixed() +
+  theme_classic()
+
+ggsave("figures/21_nmds_map.pdf", width = 7, height = 5)
+```
+
+The axes say only "NMDS1" and "NMDS2". An NMDS axis has no units and no % variance, so there is nothing else to put there. The stress goes in the caption instead.
+
+✏️ **Q15:** Describe your figure in two sentences, the way you would in a results section.
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Say why Bray–Curtis, not Euclidean, is used for species data
+- [ ] Run `metaMDS()` and judge the result by stress and the Shepard diagram
+- [ ] Choose **k** from a stress-by-dimension comparison
+- [ ] Read an NMDS map: close = similar, axes have no units
+- [ ] Cluster sites with `hclust()` and compare clusters with the map
+- [ ] Run PERMANOVA with `adonis2()` and check dispersion with `betadisper()`
+- [ ] Fit environmental vectors with `envfit()`
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** choose the distance first. Everything after it — the map, the clusters, the test — only sees the distance matrix.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework this week. This is the last week of new material; the PCA homework (Homework 8) covers the multivariate unit.

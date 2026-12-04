@@ -1,0 +1,233 @@
+---
+order: 20
+week: 14
+title: "Homework 8 — Size or Shape?"
+subtitle: "Covers PCA 1 (Introduction to PCA) and PCA 2 (PCA in vegan)"
+description: "Three penguin species, four measurements. Use PCA, MANOVA and PERMANOVA to find out how the species differ, and learn the two moves every morphology PCA needs: log the traits, and take overall size out."
+author: "Bill Perry"
+---
+
+[📥 Penguin data](data/penguins.csv){.btn .btn-primary download="penguins.csv"} [📥 Guide script (.R)](hw8_guide.R){.btn .btn-primary download="hw8_guide.R"} [📥 Answer sheet (.docx)](pca_answer_sheet.docx){.btn .btn-primary download="pca_answer_sheet.docx"}
+
+::: callout-note
+## 📚 Where these data come from
+
+**Data:** Horst, A.M., Hill, A.P. & Gorman, K.B. (2020). *palmerpenguins: Palmer Archipelago (Antarctica) penguin data.* R package. <https://allisonhorst.github.io/palmerpenguins/>
+
+**Original study:** Gorman, K.B., Williams, T.D. & Fraser, W.R. (2014). Ecological sexual dimorphism and environmental variability within a community of Antarctic penguins (genus *Pygoscelis*). *PLoS ONE* 9(3): e90081. <https://doi.org/10.1371/journal.pone.0090081>
+
+**What we changed:** we dropped the 11 birds with a missing measurement or sex (333 birds left) and kept only the columns you need.
+:::
+
+## The story
+
+Three penguin species nest on the Palmer Archipelago, Antarctica: **Adelie**, **Chinstrap** and **Gentoo**. Kristen Gorman measured the bills, flippers and body mass of every bird she banded. You have seen these birds before in the factorial ANOVA unit, one trait at a time. Now you get all four traits at once.
+
+The obvious analysis, a PCA of the four traits, finds that the species differ. But it mixes two very different things: how **big** a bird is, and how it is **built**. Big animals have big everything, so size can swamp a PCA and hide the differences in shape. Your job is to pull them apart.
+
+This is the move every study of body form has to make, whether it is penguins, pitcher plants or snails. **Watch for it: you will need it again.**
+
+## The data
+
+333 penguins. Lengths in mm, mass in g.
+
+| Column | What it is | Use it? |
+|-------------------|-----------------------------------------|------------|
+| `species` | Adelie, Chinstrap or Gentoo | the **groups** |
+| `island` | Biscoe, Dream or Torgersen | not used |
+| `sex` | female or male | Part 8 |
+| `year` | 2007, 2008 or 2009 | not used |
+| `bill_length_mm` | length of the bill | trait |
+| `bill_depth_mm` | depth (height) of the bill at its base | trait |
+| `flipper_length_mm` | length of the flipper | trait |
+| `body_mass_g` | body mass | trait |
+
+**The question:** how do the three species differ in body form, and is it size, shape, or both?
+
+## How this homework works
+
+- Download the **guide script**. It does the whole analysis, start to finish, on **made-up data** with made-up names (`my_data`, `group`, `len_1` …). Run it first and watch each step work. Then copy it into `scripts/hw8_penguins.R` and swap in the real names: the guide's top comment has the list. The Part numbers in the guide match the Parts below.
+- Put the data in `data/`.
+- Work through the Parts in order. The **💡 Hint** boxes help with the tricky bits.
+- Answer the ten ✏️ questions on the **answer sheet**. Q9 is your final figure.
+
+If you have not installed it yet: `remotes::install_github("pmartinezarbizu/pairwiseAdonis/pairwiseAdonis")`.
+
+```{r setup}
+#| message: false
+#| warning: false
+library(vegan)
+library(pairwiseAdonis)
+library(emmeans)
+library(multcompView)
+library(psych)
+library(tidyverse)
+
+set.seed(42)   # permutation tests are random; this fixes your numbers
+```
+
+------------------------------------------------------------------------
+
+# Part 1 · Read and sort the columns
+
+Read `data/penguins.csv` and make `species` a factor. Make `pen_traits`: the four measurements and nothing else.
+
+```{r part1}
+
+```
+
+::: callout-tip
+## 💡 Hint: what goes in a PCA
+
+**Measurements only.** `species` and `sex` are what you will *test*, so they stay out of the PCA. `island` and `year` are where and when, not traits. If a column is a label, a place, a date or a code, it does not go in.
+:::
+
+# Part 2 · Look first, then log
+
+Check the skew of each trait with `skew()`, log all four with `pen_log <- log(pen_traits)`, check the skew again, and look at `pairs.panels(pen_log)`.
+
+```{r part2}
+
+```
+
+::: callout-tip
+## 💡 Hint: why log body measurements?
+
+Two reasons, and the second one matters even when the skew is small:
+
+1. **Skew.** Sizes are often right-skewed: a few very big animals. The log pulls them in.
+2. **Animals grow in proportion.** A bird 10% bigger is about 10% bigger in every part. On the raw scale, 10% of a 5,000 g Gentoo is 500 g and 10% of a 3,700 g Adelie is 370 g. On the log scale, "10% bigger" is the **same step** for every bird. And the log turns ratios into differences, which is how you take size out in Part 5.
+
+**Rule of thumb:** for lengths, masses, areas and concentrations, log first.
+:::
+
+✏️ **Q1.** Which columns did you leave out of the PCA, and why? Give the skew of each trait before and after the log. The log changed the skew only a little here: why do we log body measurements anyway?
+
+------------------------------------------------------------------------
+
+# Part 3 · PCA of the logged traits
+
+`pen_rda <- rda(pen_log, scale = TRUE)`, then the eigenvalues and the loadings, as in the activity.
+
+```{r part3}
+
+```
+
+✏️ **Q2.** What share of the variance is on PC1 and PC2? Look at the **signs** of the PC1 loadings. Is PC1 a pure "size" axis, where every trait gets bigger together? If not, what two things does it mix?
+
+------------------------------------------------------------------------
+
+# Part 4 · Size on its own
+
+Is it just size? Run a one-way ANOVA of `body_mass_g` on `species`, with letters from `emmeans()` and `multcomp::cld()`. This is the one-way ANOVA from week 7.
+
+```{r part4}
+
+```
+
+✏️ **Q3.** Give *F*, *p* and each species' letter and mean mass. Which two species are the **same size**? If those two species differ at all, what must the difference be in?
+
+------------------------------------------------------------------------
+
+# Part 5 · Remove size: a shape PCA
+
+Big birds have big everything, so size takes over PC1. To see **shape**, take each bird's overall size out:
+
+1. Log the three **lengths** only (not body mass).
+2. Each bird's **size** = the mean of its three log lengths: `rowMeans()`.
+3. Its **shape** = each log length **minus** its size.
+4. Run a PCA on the shape table.
+
+```{r part5}
+
+```
+
+::: callout-tip
+## 💡 Hint: what "minus size" does
+
+A big Gentoo and a small Gentoo with the same proportions get the **same** shape values: subtracting size cancels the bigness and leaves the build. (On the log scale, subtracting is dividing: you are using each length **relative to the bird's size**.) This is a standard way to remove size (Mosimann 1970). You will need this move whenever one big "everything gets bigger together" axis swamps your PCA.
+
+Why no body mass? It is a mass, not a length: it grows roughly with length **cubed**, so it would drag the size estimate toward heavy birds.
+:::
+
+✏️ **Q4.** In your own words, what does subtracting each bird's mean log length do? Why leave out body mass? The shape PCA has only **two** axes that carry any variance, not three: why did one disappear?
+
+✏️ **Q5.** Name shape PC1 and PC2 in penguin terms, saying which end is **high** on each. Which species would you expect at each end?
+
+------------------------------------------------------------------------
+
+# Part 6 · Do the species differ in shape?
+
+The activity's Sections 7 and 8, on the shape PCA: scores with `species` and `sex` added back, a MANOVA on `cbind(PC1, PC2)` with Pillai, pairwise 2-D *F* tests with `mvcontrast()`, and letters with `multcompLetters()`. The guide's Part 6 has every line.
+
+```{r part6}
+
+```
+
+::: callout-tip
+## 💡 Hint
+
+The scores have no `species` column. Add it back with `mutate(species = penguins$species, sex = penguins$sex)`: the rows are in the same order as the data. You need `sex` in Part 8.
+:::
+
+✏️ **Q6.** Give Pillai's trace, *F* and *p*, the letter for each species, and the pairwise *F* for the two species that weigh the same. What did removing size reveal?
+
+------------------------------------------------------------------------
+
+# Part 7 · PERMANOVA on shape
+
+The activity's Section 10, on the shape table: the distances of the scaled shape values, `adonis2()` on `species`, `permutest(betadisper())`, and `pairwise.adonis()`.
+
+```{r part7}
+
+```
+
+✏️ **Q7.** How much of the shape variation does species explain (R², pseudo-*F*, *p*)? What does the `betadisper()` *p* tell you, and does it change how you read the PERMANOVA? Do the pairwise PERMANOVAs agree with your Part 6 letters?
+
+------------------------------------------------------------------------
+
+# Part 8 · Is the male–female difference just size?
+
+Males are bigger than females. Is that the whole difference? Run the **same two-way MANOVA**, `cbind(PC1, PC2) ~ species * sex`, twice: on the scores of the Part 3 PCA (size still in) and on your shape scores (size out). Compare the Pillai's trace for `sex`.
+
+```{r part8}
+
+```
+
+✏️ **Q8.** Give the `sex` Pillai's trace from each MANOVA. What happened when you took size out, and what does that say about how males and females differ? Is the species × sex interaction significant, and what would it mean if it were?
+
+------------------------------------------------------------------------
+
+# Part 9 · The final figure
+
+One publication-quality figure of the **shape** results, built in `ggplot()` as in the activity's Section 11 (the guide's Part 9 has it with made-up names):
+
+- the birds as faint points on shape PC1 and PC2
+- each species' **mean ± 1 SE** on both axes, as a cross
+- each species labelled with its **letter** from Part 6
+- axes named for what they mean, with which end is high and the % variance
+
+Save it with `ggsave()`.
+
+```{r part9}
+
+```
+
+✏️ **Q9.** Paste your final figure into the answer sheet.
+
+------------------------------------------------------------------------
+
+# Part 10 · Write it up
+
+✏️ **Q10.** A results paragraph of 5–6 sentences: the log PCA (% on PC1 and what it mixes), the mass ANOVA, the shape PCA (what each axis means), the MANOVA and PERMANOVA on shape with the key letters, and what removing size did to the sex difference.
+
+------------------------------------------------------------------------
+
+# What to turn in
+
+1.  **The answer sheet** (Word) with Q1–Q10 answered and your figure pasted in at Q9.
+2.  **Your script**, `hw8_penguins.R`. It must run top to bottom. It is not graded line by line, but an answer your script can't reproduce earns no credit.
+
+Submit both on **Canvas**, **before the start of class on the due date**. Setup and submitting are explained on the [Setup page](../../setup.qmd).
+
+**Points:** 30, 3 per question. **3** great: correct and fully explained. **2** good: the right idea with a piece missing or a small error. **1** ok: attempted, but mostly wrong or unexplained. **0**: missing.

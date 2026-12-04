@@ -1,0 +1,1219 @@
+---
+metadata-files:
+  - ../../_templates/_lectures.yml
+title: "Lecture: PCA 2 · PCA in vegan"
+subtitle: "Do four fens grow different cobra lilies? PCA, MANOVA and PERMANOVA in vegan"
+description: "Principal Component Analysis (PCA) in depth on ten cobra lily (Darlingtonia) traits: checking the correlations with psych pairs.panels() and KMO, what prcomp() solves (eigenvalues and eigenvectors), correlation vs. covariance matrices, how many components to keep (Kaiser, scree, broken stick, parallel analysis, and a permutation test with PCAtest), PCA in vegan with scaling 1 and 2 biplots, loadings and contributions, the arbitrary sign of a component, and then the real question, whether the four sites differ: a MANOVA on PC1 and PC2 with pairwise multivariate F tests (Hotelling T²) and a plot of site means ± SE, redundancy analysis (RDA) as a constrained PCA, and PERMANOVA with adonis2() and pairwise.adonis()."
+categories: [Multivariate, PCA]
+order: 20
+week: 14
+author: "Bill Perry"
+
+knitr:
+  opts_chunk:
+    paged.print: false
+    collapse: true
+format:
+  html:
+    downloads: [docx]
+  revealjs:
+    output-ext: "slides.html"
+  docx:
+    reference-doc: ../../ms_templates/custom-reference-compact.docx
+    fig-width: 2.5
+    fig-height: 2.5
+    fig-dpi: 300
+    dpi: 300            # tell Pandoc the real render dpi so it sizes figures correctly
+execute:
+  echo: true
+---
+
+```{r setup}
+#| include: false
+#| message: false
+#| warning: false
+library(vegan)
+library(FactoMineR)
+library(factoextra)
+library(psych)
+library(janitor)
+library(broom)
+library(emmeans)
+library(multcompView)
+library(pairwiseAdonis)
+library(ggrepel)
+library(patchwork)
+library(tidyverse)
+
+# parallel analysis simulates random data; fixing the seed fixes the numbers
+set.seed(42)
+
+theme_set(theme_minimal(base_size = 9))
+
+darlingtonia <- read_csv("data/darlingtonia.csv", show_col_types = FALSE) %>%
+  clean_names() %>%
+  mutate(site = factor(site))
+
+darl_numeric <- darlingtonia %>% dplyr::select(where(is.numeric))
+
+darl_pca <- prcomp(darl_numeric, center = TRUE, scale. = TRUE)
+ev       <- darl_pca$sdev^2
+prop_var <- ev / sum(ev)
+cum_var  <- cumsum(prop_var)
+
+darl_cov <- prcomp(darl_numeric)            # covariance matrix: NOT standardized
+cov_prop <- darl_cov$sdev^2 / sum(darl_cov$sdev^2)
+
+darl_rda   <- rda(darl_numeric, scale = TRUE)
+darl_facto <- PCA(as.data.frame(darlingtonia), quali.sup = 1, graph = FALSE)
+
+kmo     <- KMO(cor(darl_numeric))$MSA
+# broken stick: keep components until the first one that fails
+n_bstick <- which(ev <= bstick(darl_rda))[1] - 1
+
+rot <- darl_pca$rotation
+```
+
+## Part 1 · Where We Left Off {.divider}
+
+## Last Week in One Slide
+
+::::: columns
+::: {.column width="55%"}
+### PCA is a rotation
+
+- **Look first**: `skim()` for the spread, `ggpairs()` for the correlations.
+- `prcomp(x, center = TRUE, scale. = TRUE)` centers and scales, then turns the axes so PC1 lies along the direction of greatest spread, PC2 along the greatest spread left over at right angles, and so on.
+- On the red crabs, the slider found PC1 at 45° with variance 1.88: **94%** of two variables on one axis.
+- `prcomp()` returns three things:
+  - `sdev` → square it for the **eigenvalues** (variance per component)
+  - `rotation` → the **loadings** (the recipe for each axis)
+  - `x` → the **scores** (each object's position)
+:::
+
+::: {.column width="45%"}
+### Today
+
+- All **`r ncol(darl_numeric)`** cobra lily traits, not three.
+- What `prcomp()` actually solves.
+- **How many** components to keep, when the rules disagree.
+- Modern tools to **read** a PCA: **vegan**, **FactoMineR**, **factoextra**, **broom**.
+- **The real question**: do the four fens grow **different** cobra lilies, and how?
+- One test in 2-D (**MANOVA**), one in all ten traits (**PERMANOVA**), not one ANOVA per axis.
+
+::: callout-note
+Gotelli & Ellison, *A Primer of Ecological Statistics*, **Ch. 12**, uses this same dataset.
+:::
+:::
+:::::
+
+## Meet the Cobra Lily
+
+::::: columns
+::: {.column width="34%"}
+![](images/darlingtonia_fen_trinity_alps.jpg){fig-alt="A dense stand of green cobra lily pitchers growing in a wet fen." width="3.0in"}
+
+[Photo: Vertaholic, CC BY-SA 4.0, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Darlingtonia_californica_in_late_summer_in_Trinity_Alps_Wilderness.jpg){style="font-size: 0.6em;"}
+:::
+
+::: {.column width="26%"}
+![](images/darlingtonia_hood_fishtail.jpg){fig-alt="Close-up of a backlit cobra lily pitcher showing the domed hood and the red, forked fishtail appendage hanging below the mouth." width="2.2in"}
+
+[Photo: NoahElhardt, CC BY-SA 3.0, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Darlingtonia_californica_ne1_(crop).jpg){style="font-size: 0.6em;"}
+:::
+
+::: {.column width="40%"}
+### How the trap works
+
+- Each leaf is a **tube** topped by a domed **hood**. Insects enter through the **mouth** under the hood.
+- The forked red **"fishtail"** below the mouth has two **wings**; it lures insects up to the entrance.
+- Light shines through the pale windows in the hood, so trapped insects fly up into it instead of out.
+- `r nrow(darlingtonia)` plants, 4 fens in the Siskiyou Mountains, Oregon.
+:::
+:::::
+
+## The Ten Traits
+
+::::: columns
+::: {.column width="58%"}
+::: compact-table
+| Variable | What it measures | Units |
+|-----------------|-------------------------------|---------|
+| `height` | height of the pitcher | mm |
+| `mouth_diam` | diameter of the mouth under the hood | mm |
+| `tube_diam` | diameter of the tube | mm |
+| `keel_diam` | width of the keel down the front of the tube | mm |
+| `wing1_length`, `wing2_length` | length of each fishtail wing | mm |
+| `wingsprea` | spread between the two wing tips | mm |
+| `hoodmass_g`, `tubemass_g`, `wingmass_g` | dry mass of hood, tube and fishtail | g |
+:::
+:::
+
+::: {.column width="42%"}
+```{r site_counts}
+#| echo: false
+darlingtonia %>% count(site, name = "plants")
+```
+
+- **DG** Day's Gulch · **HD** High Divide · **LEH** L.E. Hunter's Fen · **TJH** T.J. Howell's Fen
+
+[📥 darlingtonia.csv](data/darlingtonia.csv){.btn .btn-primary download="darlingtonia.csv"} [📥 Script skeleton](scripts/20_pca_2_vegan.R){.btn .btn-primary download="20_pca_2_vegan.R"}
+:::
+:::::
+
+## Part 2 · Check Before You Rotate {.divider}
+
+## Look at the Raw Data
+
+::::: columns
+::: {.column width="55%"}
+```{r explore_data}
+#| echo: false
+#| fig-width: 5.0
+#| fig-height: 3.8
+#| fig-alt: "Boxplots of each of the ten raw cobra lily traits by site, one panel per trait, each with its own y-axis."
+darlingtonia %>%
+  pivot_longer(-site, names_to = "variable", values_to = "value") %>%
+  ggplot(aes(site, value)) +
+  geom_boxplot(linewidth = 0.3, outlier.size = 0.5) +
+  facet_wrap(~variable, scales = "free_y", ncol = 4) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 6)
+```
+:::
+
+::: {.column width="45%"}
+### What to look for
+
+- **Scales**: height is in the hundreds of mm, wing mass in hundredths of a gram. We will have to standardize.
+- **Outliers**: a few, none extreme. One wild plant can define a whole component, so always look.
+- **Site differences**: HD plants look small in almost every trait. Keep that in mind; PCA will find it without being told.
+:::
+:::::
+
+## Do the Traits Even Correlate?
+
+::::: columns
+::: {.column width="62%"}
+```{r pairs_panels}
+#| echo: true
+#| fig-width: 6.6
+#| fig-height: 5.4
+#| out-width: "100%"
+#| fig-alt: "psych pairs.panels plot of the ten cobra lily traits: scatterplots with a smoothed line below the diagonal, a histogram of each trait on the diagonal, and the correlation coefficient above it. Height, mouth, wings and the three masses correlate strongly; tube and keel diameter correlate with each other and weakly or negatively with the rest."
+pairs.panels(darl_numeric, gap = 0,
+             ellipses = FALSE, pch = ".")
+```
+:::
+
+::: {.column width="38%"}
+### Yes, in blocks
+
+- **Below**: scatterplots with a smoothed line. **Diagonal**: each trait's distribution. **Above**: *r*.
+- A big **size block**: height, mouth, wings and the three masses.
+- A **tube block**: `tube_diam` and `keel_diam` (*r* = `r round(cor(darl_numeric$tube_diam, darl_numeric$keel_diam), 2)`), barely tied to the rest.
+- The lines are mostly straight, so the relationships are linear enough for PCA.
+- One line from **psych**, the same package as `KMO()`.
+:::
+:::::
+
+## Assumptions Checklist
+
+::::: columns
+::: {.column width="55%"}
+### What PCA needs
+
+1.  **Correlated variables.** The **KMO** sampling adequacy score is **`r round(kmo, 2)`** (> 0.6 acceptable, > 0.8 good).
+2.  **Linear relationships.** PCA sees only straight lines. Check the scatterplots.
+3.  **No extreme outliers.** They can capture a whole axis.
+4.  **Enough objects.** At least 3× as many as variables: we have `r nrow(darlingtonia)` plants for `r ncol(darl_numeric)` traits.
+5.  **No missing values.** `prcomp()` will not drop them for you.
+:::
+
+::: {.column width="45%"}
+```{r kmo}
+#| echo: true
+kmo_out <- KMO(darl_numeric)
+round(kmo_out$MSA, 2)     # whole dataset
+sort(round(kmo_out$MSAi, 2))[1:3]   # weakest traits
+```
+
+- **KMO** compares each correlation with the **partial** correlation left after removing all the other traits. If traits share common axes, the partials are small and KMO is near 1.
+- `tube_diam` is weakest (`r round(kmo_out$MSAi[["tube_diam"]], 2)`): it shares little with anything but `keel_diam`.
+- PCA itself has **no *p*-value** and no distributional assumption: it describes. (A permutation test can be added; see PCAtest in Part 4.) Normality matters only if you later test the scores.
+:::
+:::::
+
+## Part 3 · Opening the Box {.divider}
+
+## PCA Is an Eigen-Decomposition
+
+::::: columns
+::: {.column width="52%"}
+```{r eigen_by_hand}
+#| echo: true
+# 1. the correlation matrix
+R <- cor(darl_numeric)
+
+# 2. its eigen-decomposition
+e <- eigen(R)
+round(e$values, 3)
+
+# 3. prcomp() gets the same numbers
+round(darl_pca$sdev^2, 3)
+```
+:::
+
+::: {.column width="48%"}
+### That is all `prcomp()` does
+
+- The slider search from last week has an exact answer: the **eigenvectors** of the correlation matrix are the new axes, and the **eigenvalues** are the variance along each.
+- **Eigenvalues** sum to *p* = `r ncol(darl_numeric)`: one unit of variance per standardized trait.
+- **Eigenvector** entries are the **loadings**. Each eigenvector has length 1, and all of them are at right angles to each other, so the PC **scores are uncorrelated**. That is why PC1 and PC2 make two clean, non-redundant responses for the MANOVA in Part 8.
+- PC1's eigenvalue is **`r round(ev[1], 2)`**: it is worth about `r round(ev[1])` of the original traits on its own.
+:::
+:::::
+
+## Correlation or Covariance Matrix?
+
+::::: columns
+::: {.column width="50%"}
+```{r cov_vs_cor}
+#| echo: true
+# covariance matrix: no scale. = TRUE
+darl_cov <- prcomp(darl_numeric, center = TRUE)
+
+round(darl_cov$rotation[1:4, 1], 3)
+```
+
+- Without standardizing, PC1 holds **`r round(100 * cov_prop[1], 1)`%**, and its loading on height is **`r round(darl_cov$rotation["height", 1], 2)`**.
+- PC1 is just **height**, because height has the largest variance in mm².
+:::
+
+::: {.column width="50%"}
+### The choice is the standardization choice
+
+- **Correlation matrix** (`scale. = TRUE`): every trait gets an equal vote. Use it when units differ, which in ecology is almost always.
+- **Covariance matrix** (`scale. = FALSE`): traits keep their own variance. Use it only when all variables share units **and** the differences in spread are biology.
+- Here we have mm **and** g, so: correlation matrix. **Always report which one you used.**
+:::
+:::::
+
+## Part 4 · How Many Components? {.divider}
+
+## The Scree Plot
+
+::::: columns
+::: {.column width="50%"}
+```{r scree}
+#| echo: true
+#| fig-width: 4.2
+#| fig-height: 3.2
+#| fig-alt: "Scree plot of the percentage of variance explained by each of the ten components, with labelled bars. A tall first bar, then PC2 and PC3 at similar heights, then a flat run of small bars from PC4 on."
+fviz_eig(darl_pca, addlabels = TRUE)
+```
+:::
+
+::: {.column width="50%"}
+```{r eig_table}
+#| echo: true
+tidy(darl_pca, matrix = "eigenvalues") %>%
+  head(5)
+```
+
+- PC1 = **`r round(100 * prop_var[1], 1)`%**, PC2 = **`r round(100 * prop_var[2], 1)`%**, PC3 = **`r round(100 * prop_var[3], 1)`%**.
+- The cliff runs PC1 → PC3; the rubble starts at PC4. The **elbow** says keep **3**.
+:::
+:::::
+
+## Four Rules {.tight-code}
+
+::::: columns
+::: {.column width="50%"}
+```{r rules}
+#| echo: true
+#| fig-width: 4.6
+#| fig-height: 2.8
+#| out-width: "90%"
+#| fig-alt: "vegan scree plot of the ten eigenvalues as bars with the broken-stick expectation as a red line. PC1 is far above the line, PC2 falls below it, and PC3 pokes just above it."
+darl_rda <- rda(darl_numeric, scale = TRUE)
+
+# Kaiser and 80%: read the table
+round(summary(eigenvals(darl_rda))[, 1:4], 2)
+
+# broken stick: bars vs the red line
+screeplot(darl_rda, bstick = TRUE, main = NULL)
+```
+:::
+
+::: {.column width="50%"}
+### What each rule says
+
+- **Kaiser** (λ > 1) keeps a component worth more than one original trait: **`r sum(ev > 1)`**.
+- **80% cumulative**: **`r which(cum_var >= 0.80)[1]`** components reach `r round(100 * cum_var[which(cum_var >= 0.80)[1]], 1)`%.
+- **Broken stick**: keep components, in order, only while each beats what a stick broken at random would give. PC1 does (`r round(ev[1], 2)` > `r round(bstick(darl_rda)[1], 2)`). PC2 does **not** (`r round(ev[2], 2)` < `r round(bstick(darl_rda)[2], 2)`). It keeps **`r n_bstick`**: PC3 pokes back above the line, but you already stopped.
+- So far the rules disagree: `r sum(ev > 1)`, `r which(cum_var >= 0.80)[1]` and `r n_bstick`.
+:::
+:::::
+
+## Parallel Analysis
+
+::::: columns
+::: {.column width="52%"}
+```{r parallel}
+#| echo: true
+#| fig-width: 4.2
+#| fig-height: 3.2
+#| fig-alt: "Parallel analysis plot: the observed eigenvalues of the ten components as a line, with the eigenvalues from random data of the same size as a dashed line. The observed line is above the random line for the first three components."
+pa <- fa.parallel(darl_numeric,
+                  fa = "pc",
+                  n.iter = 100)
+```
+:::
+
+::: {.column width="48%"}
+### The modern default
+
+- Simulate many random datasets of the **same size** (`r nrow(darlingtonia)` × `r ncol(darl_numeric)`) with **no** correlation, and run PCA on each.
+- Keep a real component only if its eigenvalue beats the random ones.
+- PC3: `r round(ev[3], 2)` vs. `r round(pa$pc.sim[3], 2)` from random data → keep. PC4: `r round(ev[4], 2)` vs. `r round(pa$pc.sim[4], 2)` → drop.
+- Parallel analysis keeps **`r pa$ncomp`**.
+:::
+:::::
+
+## When the Rules Disagree
+
+::::: columns
+::: {.column width="50%"}
+::: compact-table
+| Rule | Keeps |
+|----------------------|-------|
+| Kaiser (λ > 1) | `r sum(ev > 1)` |
+| 80% cumulative | `r which(cum_var >= 0.80)[1]` |
+| Scree elbow | 3 |
+| Broken stick | `r n_bstick` |
+| Parallel analysis | `r pa$ncomp` |
+:::
+:::
+
+::: {.column width="50%"}
+### Our call: keep three
+
+- The rules are **guidelines, not tests**. Four of five say 3.
+- Broken stick is the most conservative rule, and PC2 and PC3 each carry a similar, moderate share, which is the pattern it penalizes.
+- Two more questions settle it:
+  1.  Does each component have a clear **biological meaning**? (Part 6: yes.)
+  2.  Does it **show** anything? (Parts 7–8: the sites spread out along it.)
+- **Say which rules you used and why.**
+:::
+:::::
+
+## A Real Test: PCAtest {.tight-code}
+
+::::: columns
+::: {.column width="52%"}
+```{r pcatest}
+#| echo: true
+#| results: hide
+# not on CRAN for current R; install once with:
+# remotes::install_github("arleyc/PCAtest")
+library(PCAtest)
+
+set.seed(42)    # permutations are random
+pca_test <- PCAtest(as.data.frame(darl_numeric),
+                    nperm = 999, nboot = 999,
+                    plot = FALSE, counter = FALSE)
+```
+
+```{r pcatest_table}
+#| include: false
+pt_obs  <- pca_test[["Percentage of variation of empirical PCs"]]
+pt_null <- pca_test[["Percentage of variation of randomized data"]]
+pt_ci   <- pca_test[["Observed confidence intervals of percentage of variation"]]
+pt_p    <- colMeans(sweep(pt_null, 2, pt_obs, ">"))
+pt_psi  <- mean(pca_test[["Null Psi"]] > pca_test[["Empirical Psi"]])
+fmt_p   <- function(p) ifelse(p < 0.001, "< 0.001", format(round(p, 3), nsmall = 3))
+n_sig   <- which(pt_p >= 0.05)[1] - 1
+
+# the loading rule PCAtest prints: a trait loads if < 5% of shuffles beat it
+il_obs  <- pca_test[["Index loadings of empirical PCs"]]
+il_null <- pca_test[["Index loadings with randomized data"]]
+sig_load <- function(k) {
+  beat <- Reduce(`+`, lapply(il_null, function(m) m[k, ] > il_obs[k, ]))
+  names(darl_numeric)[beat / length(il_null) <= 0.05]
+}
+pt_tab <- tibble(
+  PC         = paste0("PC", 1:4),
+  `% var`    = round(pt_obs[1:4], 1),
+  `95% CI`   = paste0(sprintf("%.1f", pt_ci[1, 1:4]), "–", sprintf("%.1f", pt_ci[2, 1:4])),
+  `p (perm)` = fmt_p(pt_p[1:4])
+)
+```
+
+::: compact-table
+```{r pcatest_show}
+#| echo: false
+knitr::kable(pt_tab)
+```
+:::
+:::
+
+::: {.column width="48%"}
+### A test, not a rule of thumb
+
+- **Shuffle** each trait on its own, 999 times. That breaks every correlation, so it shows what PCA finds in **noise**.
+- **Is there any structure?** Overall *p* `r fmt_p(pt_psi)`.
+- **Which axes are real?** An axis is real if it beats the shuffles. PCAtest keeps **`r n_sig`**, the same as parallel analysis, which uses the same idea but gives no *p*-value.
+- **Which traits load?** PC1: every trait except `r paste(setdiff(names(darl_numeric), sig_load(1)), collapse = ", ")`. PC2: `r knitr::combine_words(sig_load(2))` (height is borderline: with another seed it can drop out). PC3: `r paste(sig_load(3), collapse = ", ")`.
+- **Bootstrap CI**: PC1 is `r round(pt_obs[1], 1)`% (`r sprintf("%.1f", pt_ci[1, 1])`–`r sprintf("%.1f", pt_ci[2, 1])`%) across 999 resampled datasets.
+- Camargo (2022) *PeerJ* 10:e12967.
+:::
+:::::
+
+## Part 5 · PCA in vegan {.divider}
+
+## `rda()`: The Same PCA
+
+::::: columns
+::: {.column width="50%"}
+```{r vegan_rda}
+#| echo: true
+darl_rda <- rda(darl_numeric,
+                scale = TRUE)
+
+round(eigenvals(darl_rda)[1:4], 3)
+```
+
+```{r vegan_summary}
+#| echo: true
+#| class-output: tight-code
+summary(eigenvals(darl_rda))[, 1:4]
+```
+:::
+
+::: {.column width="50%"}
+### Why use vegan?
+
+- `rda()` with no constraints **is** PCA. `scale = TRUE` uses the correlation matrix. Add predictors after `~` and it becomes a **redundancy analysis** (Part 9).
+- **vegan** is the ecologists' package: the same functions work for PCA, RDA and PERMANOVA today, and for NMDS and `envfit()` next week.
+- It adds the **broken-stick** test and, most importantly, control over **scaling**.
+- Same eigenvalues as `prcomp()`, to the last decimal.
+:::
+:::::
+
+## Scaling 1 or Scaling 2?
+
+::::: columns
+::: {.column width="50%"}
+### A biplot cannot be right about everything
+
+- A biplot puts objects (sites, plants) and variables on **one** plot. Something has to give.
+- **Scaling 1, distance biplot**: distances between **plants** are their real Euclidean distances. Use it to ask *which plants are similar?* Angles between arrows mean nothing.
+- **Scaling 2, correlation biplot**: angles between **arrows** show **correlations** between traits. Use it to ask *which traits go together?* Distances between plants are distorted.
+:::
+
+::: {.column width="50%"}
+```{r scaling_code}
+#| echo: true
+# scores for plants ("sites") and traits ("species")
+sc1 <- scores(darl_rda, choices = 1:2,
+              scaling = 1)
+sc2 <- scores(darl_rda, choices = 1:2,
+              scaling = 2)
+
+names(sc2)
+head(sc2$species, 3)
+```
+
+- vegan calls the rows **sites** and the columns **species**, even when they are plants and traits.
+:::
+:::::
+
+## The Two Biplots, Side by Side
+
+::: {.scaling-fig}
+```{r scaling_plots}
+#| echo: false
+#| fig-width: 8.0
+#| fig-height: 3.6
+#| fig-alt: "Two vegan biplots of the same PCA, coloured by site. Left, scaling 1, built to preserve distances between plants. Right, scaling 2, built so the angles between trait arrows show correlations: the size traits point together to the left and tube and keel diameter point down on their own."
+mk_biplot <- function(sc, ttl, mult) {
+  sites <- as_tibble(sc$sites) %>% mutate(site = darlingtonia$site)
+  sp    <- as_tibble(sc$species, rownames = "trait") %>%
+    mutate(PC1 = PC1 * mult, PC2 = PC2 * mult)
+  ggplot() +
+    geom_hline(yintercept = 0, colour = "grey85") +
+    geom_vline(xintercept = 0, colour = "grey85") +
+    geom_point(data = sites, aes(PC1, PC2, colour = site), size = 1.2) +
+    geom_segment(data = sp, aes(0, 0, xend = PC1, yend = PC2),
+                 arrow = arrow(length = unit(0.12, "cm"))) +
+    geom_text_repel(data = sp, aes(PC1, PC2, label = trait), size = 2.4) +
+    labs(title = ttl) +
+    theme_minimal(base_size = 8)
+}
+(mk_biplot(sc1, "Scaling 1: distances between plants", 1) |
+   mk_biplot(sc2, "Scaling 2: correlations between traits", 1)) +
+  plot_layout(guides = "collect")
+```
+:::
+
+- Same PCA, same axes; only the stretching differs. Do not judge by which arrows look longer. **Scaling 2** is the one to read for trait correlations: the size traits point together; `tube_diam` and `keel_diam` point off on their own.
+
+## Part 6 · Reading the Axes {.divider}
+
+## The Loadings
+
+::::: columns
+::: {.column width="45%"}
+```{r loadings}
+#| echo: true
+round(darl_pca$rotation[, 1:3], 2)
+```
+:::
+
+::: {.column width="55%"}
+### Rules of thumb
+
+- |loading| > **0.3** is worth discussing; > **0.5** dominates the axis.
+- **Same signs** across a component → a **size** axis: everything moves together.
+- **Mixed signs** → a **shape** axis: a trade-off.
+- **PC1**: eight traits share a sign; only `keel_diam` (`r round(rot["keel_diam", 1], 2)`) and `tube_diam` (`r round(rot["tube_diam", 1], 2)`) do not → **size**.
+- **PC2**: `tube_diam` (`r round(rot["tube_diam", 2], 2)`), `keel_diam` (`r round(rot["keel_diam", 2], 2)`), `height` (`r round(rot["height", 2], 2)`) → **tube girth**.
+- **PC3**: `wingsprea` (`r round(rot["wingsprea", 3], 2)`), `wing2_length` (`r round(rot["wing2_length", 3], 2)`) → **the fishtail wings**.
+:::
+:::::
+
+## ⚠️ The Sign of a Component Is Arbitrary
+
+::::: columns
+::: {.column width="55%"}
+### Expect this; do not fight it
+
+- In `prcomp()` most PC1 loadings are **negative**, so a **high** PC1 score means a **small** plant.
+- FactoMineR runs the same PCA and flips it: its PC1 loadings are **positive**, and a high score means a **big** plant.
+- **Both are correct.** An eigenvector defines a *line*, and a line has no preferred end. Multiply a component's loadings **and** scores by −1 and nothing changes: same variance, same distances, same biology.
+- The errors are flipping the loadings but not the scores, or writing "higher PC1" without saying what higher **means**.
+:::
+
+::: {.column width="45%"}
+```{r sign_demo}
+#| echo: true
+# height on PC1, two packages
+c(prcomp     = rot["height", 1],
+  FactoMineR = darl_facto$var$cor["height", 1] /
+               sqrt(darl_facto$eig[1, 1])) %>%
+  round(3)
+
+# the scores are perfectly opposite
+cor(darl_pca$x[, 1],
+    darl_facto$ind$coord[, 1])
+```
+
+**The rule**: translate the sign into biology before you write. Say "*smaller plants*", not "*higher PC1*".
+:::
+:::::
+
+## Which Traits Build Each Axis?
+
+```{r contrib}
+#| echo: true
+#| fig-width: 8.0
+#| fig-height: 2.8
+#| fig-alt: "Three bar charts of each trait's percentage contribution to PC1, PC2 and PC3, with a red dashed line at the 10 percent expected if all traits contributed equally. PC1 is spread over the size traits, PC2 is dominated by tube diameter, keel diameter and height, and PC3 by wing spread and wing length."
+fviz_contrib(darl_pca, choice = "var", axes = 1) |
+  fviz_contrib(darl_pca, choice = "var", axes = 2) |
+  fviz_contrib(darl_pca, choice = "var", axes = 3)
+```
+
+- **Contribution** = squared loading × 100: each axis's budget, split among the traits. The red line (`r round(100 / ncol(darl_numeric))`%) is what each would get if all contributed equally.
+- PC1 is **spread** across many traits (size). PC2 and PC3 are **concentrated** in two or three (shape). Unlike loadings, contributions have **no sign**, so they are immune to the sign problem.
+
+## Three Axes, Three Stories
+
+::::: columns
+::: {.column width="40%"}
+![](images/darlingtonia_hood_fishtail.jpg){fig-alt="Close-up of a cobra lily pitcher showing the hood, the tube and the forked fishtail." width="2.4in"}
+:::
+
+::: {.column width="60%"}
+### PC1 (`r round(100 * prop_var[1], 1)`%) — overall size
+
+Taller pitchers with wider mouths, longer wings and heavier hoods, tubes and fishtails. Bigger plants are bigger in nearly every way.
+
+### PC2 (`r round(100 * prop_var[2], 1)`%) — tube girth
+
+Fat tube and keel versus slender ones, at any overall size.
+
+### PC3 (`r round(100 * prop_var[3], 1)`%) — the fishtail
+
+How far the two fishtail wings spread, independent of size and girth.
+
+- Together, **`r round(100 * cum_var[3], 1)`%** of the variation in 10 traits, in 3 numbers that are **uncorrelated** with each other.
+:::
+:::::
+
+## Part 7 · Sites on the Map {.divider}
+
+## Scores by Site
+
+::::: columns
+::: {.column width="55%"}
+```{r ind_plot}
+#| echo: true
+#| fig-width: 4.6
+#| fig-height: 3.8
+#| fig-alt: "Plants on PC1 and PC2 coloured by site, with confidence ellipses. HD plants sit to the right, DG plants to the left, and LEH and TJH overlap in the middle."
+fviz_pca_ind(darl_pca,
+             geom = "point",
+             habillage = darlingtonia$site,
+             addEllipses = TRUE)
+```
+:::
+
+::: {.column width="45%"}
+### What separates
+
+- `habillage` colours points by a grouping that PCA **never saw**.
+- On `prcomp()`'s signs, high PC1 = **small**. **HD** sits right: the smallest plants. **DG** sits left: the largest.
+- The ellipses overlap a lot. Sites differ **on average**, but plants from every site span most of the range.
+:::
+:::::
+
+## The Biplot
+
+::::: columns
+::: {.column width="55%"}
+```{r biplot}
+#| echo: true
+#| fig-width: 4.6
+#| fig-height: 4.0
+#| fig-alt: "factoextra biplot of PC1 and PC2: plants as points coloured by site with ellipses, and black arrows for the ten traits. The size traits point left, towards DG, and tube and keel diameter point down."
+fviz_pca_biplot(darl_pca,
+                geom.ind = "point",
+                habillage = darlingtonia$site,
+                addEllipses = TRUE,
+                col.var = "black",
+                repel = TRUE)
+```
+:::
+
+::: {.column width="45%"}
+### Points and arrows together
+
+- **Points** = plants (scores). **Arrows** = traits (loadings).
+- A plant out along an arrow is **high** in that trait.
+- The size arrows point **left**, towards **DG**. HD sits at the opposite end: small in everything.
+- `tube_diam` and `keel_diam` point down: plants at the bottom have fat tubes.
+- factoextra rescales the arrows to fit the points, so read arrow **directions and angles**, not arrow length against point position.
+:::
+:::::
+
+## Part 8 · Do the Sites Differ? {.divider}
+
+## One Site, One Point in 2-D
+
+::::: columns
+::: {.column width="50%"}
+```{r pc_scores}
+#| echo: true
+# plant scores on PC1 and PC2, from vegan
+darl_scores <- scores(darl_rda,
+                      display = "sites",
+                      choices = 1:2,
+                      scaling = 1) %>%
+  as_tibble() %>%
+  mutate(site = darlingtonia$site)
+
+head(darl_scores, 3)
+```
+
+- `scaling = 1` keeps the distances between plants honest, which is what a test of plants needs.
+- vegan's signs match `prcomp()`'s: **low PC1 = big plants**, **low PC2 = fat tubes**.
+:::
+
+::: {.column width="50%"}
+### Why not one ANOVA per axis?
+
+- Each fen's plants form a **cloud** on the map. The cloud's mean is a **point**, the **centroid**, with two coordinates.
+- One ANOVA on PC1 and another on PC2 ask two separate questions, give two chances of a false positive, and never ask whether the **points** differ.
+- **MANOVA** asks it once: do the site centroids differ when PC1 and PC2 are taken **together**?
+- The PCA never saw the site labels, so the axes were not built to separate sites. Testing the scores is fair.
+:::
+:::::
+
+## MANOVA: One Test, Two Axes {.dense}
+
+::::: columns
+::: {.column width="50%"}
+```{r manova}
+#| echo: true
+pc_manova <- manova(cbind(PC1, PC2) ~ site,
+                    data = darl_scores)
+
+summary(pc_manova, test = "Pillai")
+```
+
+```{r manova_numbers}
+#| include: false
+man_tab <- summary(pc_manova, test = "Pillai")$stats
+```
+:::
+
+::: {.column width="50%"}
+### Reading it
+
+- `cbind(PC1, PC2)` makes a two-column response: **one model, two axes**.
+- **Pillai's trace** = **`r round(man_tab[1, 2], 2)`**. In each direction across the plane, take the share of variation that lies **between** sites, and add them up. 0 means no difference; the maximum here is 2, one per axis.
+- *F*~`r man_tab[1, 4]`,`r man_tab[1, 5]`~ = **`r round(man_tab[1, 3], 2)`**, *p* < 0.001: the four centroids are **not** all in the same place.
+- Of the four MANOVA statistics, Pillai is the most robust to unequal group sizes (HD has `r sum(darlingtonia$site == "HD")` plants) and unequal spreads. Use it.
+
+::: callout-warning
+Do **not** follow this with `summary.aov()`. That prints one ANOVA per axis, which is the thing we are avoiding. The follow-up is on the next slide.
+:::
+:::
+:::::
+
+## Which Sites Differ? Pairwise *F* Tests in 2-D {.tight-code}
+
+::::: columns
+::: {.column width="55%"}
+```{r mvcontrast}
+#| echo: true
+pc_lm  <- lm(cbind(PC1, PC2) ~ site,
+             data = darl_scores)
+pc_emm <- emmeans(pc_lm, ~ site | rep.meas)
+
+pc_pairs <- mvcontrast(pc_emm, "pairwise",
+                       mult.name = "rep.meas",
+                       adjust = "holm")
+pc_pairs
+```
+
+```{r pc_letters}
+#| echo: true
+pc_letters <- pc_pairs %>%
+  as_tibble() %>%
+  mutate(contrast = str_remove_all(contrast, " ")) %>%
+  select(contrast, p.value) %>%
+  deframe() %>%
+  multcompLetters()
+
+pc_letters$Letters
+```
+:::
+
+::: {.column width="45%"}
+```{r mvcontrast_numbers}
+#| include: false
+pc_pairs_df <- as_tibble(pc_pairs) %>%
+  mutate(contrast = str_remove_all(contrast, " "))
+dg_leh <- filter(pc_pairs_df, contrast == "DG-LEH")
+leh_tjh <- filter(pc_pairs_df, contrast == "LEH-TJH")
+```
+
+### A *t*-test in two dimensions
+
+- For one pair of sites, **Hotelling's T²** is the two-sample *t*-test with a 2-D mean: the distance between the two centroids, divided by the within-site spread.
+- The spread is **pooled** from the MANOVA, like Tukey borrowing the ANOVA's error.
+- T² converts exactly to an ***F*** on (`r dg_leh$df1`, `r dg_leh$df2`) df: 2 axes, and the error df.
+- **Holm** adjusts the six *p*-values.
+- **DG** vs **LEH**: *F* = `r round(dg_leh$F.ratio, 2)`, *p* = `r round(dg_leh$p.value, 2)`, so they share a letter. Every other pair differs, LEH vs TJH only just (*p* = `r sprintf("%.4f", leh_tjh$p.value)`).
+- `multcompLetters()` turns the six *p*-values into letters, like `cld()` after an ANOVA.
+:::
+:::::
+
+## The Picture: Site Means ± SE in 2-D
+
+```{r means_se_numbers}
+#| include: false
+site_means <- darl_scores %>%
+  group_by(site) %>%
+  summarize(pc1 = mean(PC1), pc1_se = sd(PC1) / sqrt(n()),
+            pc2 = mean(PC2), pc2_se = sd(PC2) / sqrt(n())) %>%
+  mutate(letter = pc_letters$Letters[as.character(site)],
+         angle = atan2(pc2, pc1),
+         label_x = pc1 + 0.35 * cos(angle),
+         label_y = pc2 + 0.35 * sin(angle))
+pc_var <- round(100 * prop_var[1:2], 1)
+```
+
+::::: columns
+::: {.column width="62%"}
+```{r means_se_plot}
+#| echo: false
+#| fig-width: 5.6
+#| fig-height: 4.4
+#| out-width: "100%"
+#| fig-alt: "Cobra lily plants as faint dots on PC1 and PC2, coloured by site, with each site's mean drawn as a large outlined dot with plus-or-minus one standard error bars on both axes and a label giving the site and its letter. DG (a) and LEH (a) sit left and slightly up, overlapping; TJH (c) sits near the middle; HD (b) sits far right and low."
+ggplot(site_means, aes(pc1, pc2, colour = site)) +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  geom_point(data = darl_scores, aes(PC1, PC2), alpha = 0.35, size = 1.2) +
+  geom_segment(aes(xend = label_x, yend = label_y), linewidth = 0.4) +
+  geom_errorbar(aes(ymin = pc2 - pc2_se, ymax = pc2 + pc2_se),
+                width = 0, linewidth = 1) +
+  geom_errorbar(aes(xmin = pc1 - pc1_se, xmax = pc1 + pc1_se),
+                width = 0, linewidth = 1, orientation = "y") +
+  geom_point(aes(fill = site), shape = 21, size = 3.5, colour = "black") +
+  geom_label(aes(label_x, label_y, label = paste0(site, " (", letter, ")")),
+             size = 3, fill = "white") +
+  labs(x = paste0("PC1 (", pc_var[1], "%): high = small plants"),
+       y = paste0("PC2 (", pc_var[2], "%): high = slender tubes")) +
+  coord_equal() +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "none")
+```
+:::
+
+::: {.column width="38%"}
+### Read it in plants
+
+- **Big dot** = site mean. **Arms** = ±1 SE on PC1 and on PC2. **Faint dots** = the plants.
+- **DG** and **LEH** (a): the **biggest** plants, overlapping in the plane.
+- **TJH** (c): middle-sized.
+- **HD** (b): the **smallest** plants, and lower on PC2 (fatter tubes for their size).
+- The means are well apart, yet the plants overlap a lot. "Different on average" is not "tell a plant's fen from its dot".
+- The plot code is written for you in the skeleton (Section 11).
+:::
+:::::
+
+## Part 9 · All Ten Traits: RDA and PERMANOVA {.divider}
+
+## One Function, Two Analyses
+
+::::: columns
+::: {.column width="50%"}
+```{r rda_two_calls}
+#| echo: true
+# PCA: nothing on the right of ~
+darl_rda <- rda(darl_numeric,
+                scale = TRUE)
+
+# RDA: the axes must be explained by site
+site_rda <- rda(darl_numeric ~ site,
+                data = darlingtonia,
+                scale = TRUE)
+```
+
+```{r rda_compare_table}
+#| echo: false
+site_prop <- site_rda$CCA$tot.chi / site_rda$tot.chi
+tibble(
+  ` ` = c("asks", "axes chosen to", "axes called", "PC1 / RDA1 eigenvalue"),
+  PCA = c("where does the data vary most?", "maximize variance", "PC1, PC2, ...",
+          round(ev[1], 2)),
+  RDA = c("how much of that does site explain?", "maximize variance explained by site",
+          "RDA1, RDA2, ... then PC1, ...", round(site_rda$CCA$eig[1], 2))
+) %>% knitr::kable()
+```
+:::
+
+::: {.column width="50%"}
+### Same machine, one extra step
+
+- **PCA** is **unconstrained**: it finds the directions of greatest variance and never looks at site.
+- **RDA** (redundancy analysis) is **constrained**. It is a multiple regression of all ten traits at once on the predictors, followed by a PCA.
+- That is why vegan calls both `rda()`. With nothing after `~` there is nothing to regress on, and only the PCA is left.
+- RDA gives the multivariate answer to "does site matter?": one number for **all ten traits**, with a test.
+:::
+:::::
+
+## How RDA Works: Regress, Then Rotate
+
+::::: columns
+::: {.column width="50%"}
+```{r rda_by_hand}
+#| echo: true
+#| class-output: tight-code
+z <- scale(darl_numeric)        # standardize
+site_lm <- lm(z ~ site,         # ten regressions
+              data = darlingtonia)
+
+# 1. PCA of the FITTED values
+round(prcomp(fitted(site_lm))$sdev[1:3]^2, 4)
+round(site_rda$CCA$eig, 4)      # RDA1-3
+
+# 2. PCA of the RESIDUALS
+round(prcomp(resid(site_lm))$sdev[1:3]^2, 4)
+round(site_rda$CA$eig[1:3], 4)  # PC1-3
+```
+:::
+
+::: {.column width="50%"}
+### Two PCAs in a trench coat
+
+1.  Regress each standardized trait on site, and keep the **fitted values**: the part of each trait that site predicts.
+2.  A **PCA of the fitted values** gives the **constrained** axes, RDA1–RDA`r length(site_rda$CCA$eig)`. There are only `r length(site_rda$CCA$eig)` because 4 sites give 3 degrees of freedom.
+3.  A **PCA of the residuals** gives the **unconstrained** axes, PC1, PC2 …: the variation site leaves behind.
+
+The eigenvalues match `rda()` to four decimals. Nothing hidden.
+:::
+:::::
+
+## Reading the RDA Output
+
+::::: columns
+::: {.column width="50%"}
+```{r rda_output_print}
+#| echo: true
+#| eval: false
+site_rda
+```
+
+```{r rda_output_lines}
+#| echo: false
+#| comment: "##"
+#| class-output: tight-code
+# the inertia table only; the eigenvalue rows are too wide for a slide
+writeLines(capture.output(site_rda)[5:7])
+```
+
+```{r rda_output}
+#| echo: true
+#| class-output: tight-code
+RsquareAdj(site_rda)$adj.r.squared
+
+set.seed(42)
+site_test <- anova(site_rda, permutations = 999)
+site_test
+```
+:::
+
+::: {.column width="50%"}
+### What it says
+
+- **Total inertia** is 10: ten standardized traits, variance 1 each.
+- **Constrained** = `r round(site_rda$CCA$tot.chi, 2)` of 10, so site explains **`r round(100 * site_prop, 1)`%** of all the variation in the ten traits (adjusted R² = `r round(RsquareAdj(site_rda)$adj.r.squared, 3)`).
+- The **permutation test** shuffles the site labels 999 times: pseudo-*F* = `r round(site_test$F[1], 2)`, *p* = `r site_test[["Pr(>F)"]][1]`.
+- The MANOVA in Part 8 used only PC1 and PC2. This is one number for **all ten** traits.
+
+::: callout-tip
+The unconstrained PC1 after site is removed (`r round(site_rda$CA$eig[1], 2)`) is smaller than the plain PCA's PC1 (`r round(ev[1], 2)`). Part of the size gradient *was* site.
+:::
+:::
+:::::
+
+## The RDA Triplot
+
+::::: columns
+::: {.column width="55%"}
+```{r rda_triplot}
+#| echo: true
+#| fig-width: 5
+#| fig-height: 5.2
+#| fig-show: hide
+#| fig-alt: "RDA triplot of the cobra lily traits constrained by site: plants coloured by site with a 95% ellipse for each site, and labelled arrows for the ten traits, along RDA1 and RDA2."
+# every score in one data frame: a `score` column
+# says which kind ("sites", "species", ...)
+rda_sc  <- scores(site_rda, scaling = 2, tidy = TRUE)
+rda_pts <- rda_sc %>% filter(score == "sites") %>%
+  mutate(site = darlingtonia$site)
+rda_trt <- rda_sc %>% filter(score == "species")
+
+ggplot(rda_pts, aes(RDA1, RDA2)) +
+  geom_point(aes(colour = site), alpha = 0.5) +
+  stat_ellipse(aes(colour = site)) +
+  geom_segment(data = rda_trt, aes(x = 0, y = 0,
+               xend = RDA1, yend = RDA2),
+               arrow = arrow(length = unit(0.15, "cm"))) +
+  geom_text_repel(data = rda_trt, aes(label = label),
+                  size = 2.6)
+```
+
+- **Points**: plants. **Arrows**: traits. **Ellipses**: where each site's plants fall.
+- An arrow pointing toward a site is a trait that site has more of.
+- RDA1 is the direction that **separates the sites** best, not the direction of most variance.
+:::
+
+::: {.column width="45%"}
+```{r rda_triplot_show}
+#| echo: false
+#| fig-width: 5
+#| fig-height: 5.2
+#| fig-alt: "RDA triplot of the cobra lily traits constrained by site: plants coloured by site with a 95% ellipse for each site, and labelled arrows for the ten traits, along RDA1 and RDA2."
+last_plot() + theme(legend.position = "bottom")
+```
+:::
+:::::
+
+## You Just Ran a PERMANOVA
+
+::::: columns
+::: {.column width="52%"}
+```{r permanova}
+#| echo: true
+#| results: hide
+# distance between every pair of plants,
+# on the standardized traits
+darl_dist <- vegdist(scale(darl_numeric),
+                     method = "euclidean")
+
+set.seed(42)
+darl_perm <- adonis2(darl_dist ~ site,
+                     data = darlingtonia,
+                     permutations = 999)
+darl_perm
+```
+
+```{r permanova_table}
+#| echo: false
+#| comment: "##"
+#| class-output: tight-code
+# the table rows only; the header lines are too wide for a slide
+writeLines(capture.output(darl_perm)[6:9])
+```
+:::
+
+::: {.column width="48%"}
+### PERMANOVA in one slide
+
+- Start from a **distance matrix**: how different is every plant from every other plant?
+- Split the squared distances into a **between-site** and a **within-site** part, just like an ANOVA's sums of squares. **Pseudo-*F*** = between / within, each per df.
+- There is no *F* table. Shuffle the site labels 999 times; *p* is the share of shuffles that beat the real *F*.
+- Euclidean distance on standardized traits **is** the PCA space, so this is the **same test as the RDA**: pseudo-*F* = `r round(darl_perm$F[1], 2)` and R² = `r round(darl_perm$R2[1], 3)` both times.
+- Its power is that it takes **any** distance. Next week: Bray–Curtis on fish counts.
+:::
+:::::
+
+## Which Sites Differ in All Ten Traits? {.tight-code .dense}
+
+::::: columns
+::: {.column width="55%"}
+```{r pairwise_adonis}
+#| echo: true
+# not on CRAN; install once with:
+# remotes::install_github("pmartinezarbizu/pairwiseAdonis/pairwiseAdonis")
+set.seed(42)
+pair_perm <- pairwise.adonis(scale(darl_numeric),
+                             darlingtonia$site,
+                             sim.method = "euclidean",
+                             p.adjust.m = "holm",
+                             perm = 999)
+pair_perm %>% select(pairs, F.Model, R2, p.adjusted)
+
+perm_letters <- pair_perm %>%
+  mutate(pairs = str_replace(pairs, " vs ", "-")) %>%
+  select(pairs, p.adjusted) %>%
+  deframe() %>%
+  multcompLetters()
+```
+
+```{r betadisper_numbers}
+#| include: false
+set.seed(42)
+disp_p <- permutest(betadisper(darl_dist, darlingtonia$site))$tab[1, "Pr(>F)"]
+```
+:::
+
+::: {.column width="45%"}
+::: compact-table
+| Site | 10 traits (PERMANOVA) | PC1 + PC2 (MANOVA) |
+|------|:------:|:------:|
+| DG  | `r perm_letters$Letters[["DG"]]`  | `r pc_letters$Letters[["DG"]]` |
+| LEH | `r perm_letters$Letters[["LEH"]]` | `r pc_letters$Letters[["LEH"]]` |
+| TJH | `r perm_letters$Letters[["TJH"]]` | `r pc_letters$Letters[["TJH"]]` |
+| HD  | `r perm_letters$Letters[["HD"]]`  | `r pc_letters$Letters[["HD"]]` |
+:::
+
+- In all ten traits **every** pair differs, DG vs LEH included.
+- In the PC1–PC2 plane, DG and LEH overlap. Their difference lives in the other `r round(100 * (1 - cum_var[2]), 1)`% (PC3 and up). **"Different" depends on the space you test in.**
+- The letters are labels: only **which sites share one** matters.
+
+::: callout-warning
+**PERMANOVA's catch.** `permutest(betadisper(darl_dist, darlingtonia$site))` gives *p* = `r round(disp_p, 3)`, borderline: the sites may also differ in **spread** (LEH plants vary most). Part of the PERMANOVA signal could be spread, not location. Full story next week.
+:::
+:::
+:::::
+
+## Part 10 · Reporting and Limits {.divider}
+
+## Reporting a PCA {.dense}
+
+::::: columns
+::: {.column width="55%"}
+### Methods
+
+> "Ten morphological traits of `r nrow(darlingtonia)` *Darlingtonia californica* plants from four sites were standardized and analysed by PCA on the correlation matrix (`prcomp()` and `vegan::rda()`, R `r getRversion()`). Three components were retained; four of five retention rules agreed. Sites were compared with PERMANOVA on Euclidean distances among the standardized traits (`adonis2()`, 999 permutations) and with a MANOVA on PC1 and PC2 scores (Pillai's trace), followed by pairwise Hotelling's T² tests (Holm-adjusted)."
+
+### Results
+
+> "PC1–PC3 explained `r round(100 * prop_var[1], 1)`%, `r round(100 * prop_var[2], 1)`% and `r round(100 * prop_var[3], 1)`% of the variation (`r round(100 * cum_var[3], 1)`% together), describing overall size, tube girth and fishtail spread. Sites differed in the ten traits (PERMANOVA pseudo-*F*~3,83~ = `r round(darl_perm$F[1], 2)`, R² = `r round(darl_perm$R2[1], 2)`, *p* = 0.001) and in the PC1–PC2 plane (Pillai = `r round(man_tab[1, 2], 2)`, *F*~6,166~ = `r round(man_tab[1, 3], 2)`, *p* < 0.001). HD plants were the smallest; DG and LEH, the largest, did not differ in the plane (*p* = `r round(dg_leh$p.value, 2)`; Fig. 1, site means ± SE)."
+:::
+
+::: {.column width="45%"}
+### Always include
+
+1.  **Correlation** or **covariance** matrix
+2.  **% variance** for each component you interpret
+3.  The **loadings** (or contributions) for retained components
+4.  **How** you decided how many to keep
+5.  The **biological reading** of each axis, sign resolved
+6.  A **biplot** or scores plot
+7.  **One** test of the groups, and the means ± SE in 2-D
+
+### Never include
+
+- All 10 components when 3 matter
+- Every individual score
+:::
+:::::
+
+## When PCA Is and Is Not the Tool
+
+::::: columns
+::: {.column width="50%"}
+### Use PCA when
+
+- Variables are **continuous** and **correlated**
+- Relationships are roughly **linear**
+- Few zeros, so **Euclidean** distance makes sense
+- The goal is to **summarize** or **explore**
+- You want **uncorrelated** variables for a later model
+:::
+
+::: {.column width="50%"}
+### Use something else when
+
+- **Species counts with many zeros** → Bray–Curtis + **NMDS** *(week 15)*. PCA on such data bends a gradient into an arch.
+- **You want to test groups or predictors** → **MANOVA** on the scores (Part 8), **RDA** or **PERMANOVA** (Part 9)
+- **You already have a dissimilarity matrix** → PCoA or NMDS
+- **Categorical variables** → correspondence analysis (CA/MCA)
+:::
+:::::
+
+## Summary
+
+::::: columns
+::: {.column width="50%"}
+### What we did
+
+- Checked first: blocks of correlated traits, KMO = `r round(kmo, 2)`.
+- Opened the box: PCA is the eigen-decomposition of the **correlation** matrix. A covariance PCA here would just be height.
+- Kept **3** components (`r round(100 * cum_var[3], 1)`%), deciding between five rules that disagreed.
+- Read the axes with loadings and contributions: **size**, **tube girth**, **fishtail**.
+- **MANOVA** on PC1 + PC2, then pairwise 2-D *F* tests: HD grows the smallest plants; DG and LEH overlap in the plane.
+- **RDA = PERMANOVA** here: site explains `r round(100 * site_prop, 1)`% of all ten traits (*p* = `r site_test[["Pr(>F)"]][1]`), and every pair of sites differs.
+:::
+
+::: {.column width="50%"}
+### What to carry forward
+
+- **Eigenvalue = variance; eigenvector = loadings.**
+- **Signs are arbitrary.** Translate them into biology.
+- **Scaling 1** for distances between objects; **scaling 2** for correlations between variables.
+- **Test the groups once**: in 2-D (MANOVA) or in all dimensions (PERMANOVA), not one ANOVA per axis.
+- Show the answer as site **means ± SE in 2-D**, with letters.
+- **Next week**: count data, Bray–Curtis, **NMDS**, cluster analysis, and PERMANOVA's **catch** (dispersion).
+:::
+:::::
+
+## Readings
+
+- **Gotelli & Ellison**, *A Primer of Ecological Statistics*, **Ch. 12** — The Analysis of Multivariate Data (the Darlingtonia example)
+- **Quinn & Keough**, *Experimental Design and Data Analysis for Biologists*, **Ch. 17** — Principal components and correspondence analysis
+- **Borcard, Gillet & Legendre**, *Numerical Ecology with R*, **Ch. 5** — unconstrained ordination in vegan, including scaling 1 and 2
+- Whitlock & Schluter does not cover ordination.
+
+### Data source
+
+- **Darlingtonia**: Ellison, A.M. & Farnsworth, E.J., cobra lily morphology from four sites in the Siskiyou Mountains, Oregon; distributed with Gotelli & Ellison.

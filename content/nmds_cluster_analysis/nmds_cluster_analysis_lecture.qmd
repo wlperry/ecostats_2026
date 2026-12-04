@@ -1,0 +1,967 @@
+---
+metadata-files:
+  - ../../_templates/_lectures.yml
+title: "Lecture: NMDS & Cluster Analysis"
+subtitle: "Ordinating and testing communities"
+description: "Community ordination on the Doubs River fish: why PCA fails on species data (double zeros), Bray–Curtis dissimilarity, how NMDS works (rank order, stress, Shepard diagram, choosing k), metaMDS() in vegan, hierarchical cluster analysis, PERMANOVA with adonis2(), multivariate dispersion with betadisper(), why ANOSIM is confused by dispersion, and fitting environmental vectors with envfit()."
+categories: [Multivariate, Ordination]
+order: 21
+week: 15
+author: "Bill Perry"
+
+knitr:
+  opts_chunk:
+    paged.print: false
+    collapse: true
+format:
+  html:
+    downloads: [docx]
+  revealjs:
+    output-ext: "slides.html"
+  docx:
+    reference-doc: ../../ms_templates/custom-reference-compact.docx
+    fig-width: 2.5
+    fig-height: 2.5
+    fig-dpi: 300
+    dpi: 300            # tell Pandoc the real render dpi so it sizes figures correctly
+execute:
+  echo: true
+---
+
+```{r setup}
+#| include: false
+#| message: false
+#| warning: false
+library(vegan)
+library(ggrepel)
+library(patchwork)
+library(tidyverse)
+
+theme_set(theme_minimal(base_size = 9))
+
+# metaMDS() starts from random configurations; fixing the seed fixes the map
+set.seed(42)
+
+# Site 1 is the source; das = distance from the source (km)
+doubs_env <- read_csv("data/DoubsEnv.csv", show_col_types = FALSE) %>%
+  rename(site = 1) %>%
+  mutate(reach = cut(das, breaks = c(-Inf, 100, 250, Inf),
+                     labels = c("Upstream", "Midstream", "Downstream")))
+
+doubs_spe <- read_csv("data/DoubsSpe.csv", show_col_types = FALSE) %>%
+  rename(site = 1)
+
+fish <- doubs_spe %>% select(-site)        # 29 sites x 27 species
+richness <- rowSums(fish > 0)
+
+fish_bray <- vegdist(fish, method = "bray")
+fish_euc  <- dist(fish)
+
+fish_nmds <- metaMDS(fish, distance = "bray", k = 2,
+                     trymax = 100, trace = 0)
+stress <- fish_nmds$stress
+
+nmds_df <- as_tibble(scores(fish_nmds, display = "sites")) %>%
+  bind_cols(doubs_env)
+spp_df <- as_tibble(scores(fish_nmds, display = "species"),
+                    rownames = "species")
+
+fish_pca <- prcomp(fish)
+pca_df <- as_tibble(fish_pca$x[, 1:2]) %>% bind_cols(doubs_env)
+
+ex <- c(5, 6)   # the two sites in the Bray-Curtis worked example
+ex_tab <- fish[ex, colSums(fish[ex, ]) > 0]
+ex_bc  <- as.matrix(fish_bray)[ex[1], ex[2]]
+
+stress_k <- map_dbl(1:4, \(k) {
+  set.seed(42)
+  metaMDS(fish, distance = "bray", k = k, trymax = 50, trace = 0)$stress
+})
+
+fish_clust <- hclust(fish_bray, method = "average")
+clust3 <- factor(cutree(fish_clust, k = 3))
+
+set.seed(42)
+fish_perm <- adonis2(fish ~ reach, data = doubs_env, permutations = 999)
+perm_F <- fish_perm$F[1]
+perm_R2 <- fish_perm$R2[1]
+perm_null <- permustats(fish_perm)$permutations[, 1]
+
+fish_disp <- betadisper(fish_bray, doubs_env$reach)
+set.seed(42)
+disp_test <- permutest(fish_disp, permutations = 999)
+
+set.seed(42)
+fish_anosim <- anosim(fish_bray, doubs_env$reach, permutations = 999)
+
+set.seed(42)
+fish_envfit <- envfit(fish_nmds, doubs_env %>% select(das:dbo),
+                      permutations = 999)
+```
+
+## Part 1 · From Traits to Communities {.divider}
+
+## Where We Are
+
+::::: columns
+::: {.column width="50%"}
+### Weeks 13–14: PCA
+
+- Continuous, correlated **traits** of one organism (crabs, cobra lilies).
+- Standardize, rotate, read the axes.
+- **RDA**: a PCA whose axes must be explained by predictors.
+- All of it rests on **Euclidean** distance and **linear** relationships.
+:::
+
+::: {.column width="50%"}
+### This week: whole communities
+
+- The data are **species × sites**: how many of each species at each site.
+- Most cells are **zero**. Species rise and fall along gradients; they are not linear.
+- So we change three things:
+  1.  the **distance** (Bray–Curtis, not Euclidean)
+  2.  the **ordination** (NMDS, not PCA)
+  3.  the **test** (PERMANOVA, not ANOVA on scores)
+- Plus **cluster analysis**: letting the data form the groups.
+:::
+:::::
+
+## Meet the Doubs
+
+::::: columns
+::: {.column width="38%"}
+![](images/doubs_river_saint_ursanne.jpg){fig-alt="The Doubs River flowing past a row of old houses at Saint-Ursanne, with wooded limestone hills behind." width="3.4in"}
+
+[Photo: Ymblanter, CC BY-SA 4.0, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Saint-Ursanne_Le_Doubs_2.jpg){style="font-size: 0.6em;"}
+
+![](images/doubs_basin_map.png){fig-alt="Map of the Doubs River in eastern France and western Switzerland, running north-east from its source, looping back south-west past Besançon and Dole to the Saône." width="3.4in"}
+
+[Map: Bassin du Doubs, CC BY-SA 4.0, Wikimedia Commons (OpenStreetMap data)](https://commons.wikimedia.org/wiki/File:Bassin_du_Doubs.png){style="font-size: 0.6em;"}
+:::
+
+::: {.column width="62%"}
+```{r river_profile}
+#| echo: false
+#| fig-width: 5.2
+#| fig-height: 3.2
+#| fig-alt: "Altitude and fish species richness plotted against distance from the source for 29 Doubs River sites: altitude falls from over 900 m to under 200 m, while richness climbs from 1 species to more than 20, with a dip at sites 22 to 24."
+p_alt <- ggplot(doubs_env, aes(das, alt)) +
+  geom_line(colour = "grey60") +
+  geom_point(aes(colour = reach), size = 2) +
+  labs(x = NULL, y = "Altitude (m)", colour = NULL)
+p_rich <- ggplot(doubs_env, aes(das, richness)) +
+  geom_line(colour = "grey60") +
+  geom_point(aes(colour = reach), size = 2) +
+  labs(x = "Distance from source (km)", y = "Species", colour = NULL)
+p_alt / p_rich + plot_layout(guides = "collect")
+```
+
+- The Doubs runs **`r max(doubs_env$das)` km** through the Jura, France and Switzerland, to the Saône.
+- Verneaux (1973) sampled the fish at **`r nrow(fish)` sites** from source to mouth, plus **11 environmental variables** at each.
+- Richness climbs from `r richness[1]` species at the source to `r max(richness)`, but **dips at sites 22–24**. Keep an eye on them.
+:::
+:::::
+
+## The Fish: Who Lives Where
+
+::::: columns
+::: {.column width="32%"}
+![](images/bullhead_cottus_gobio.jpg){fig-alt="A mottled brown bullhead, a small flat-headed bottom fish, resting on a stony stream bed." width="2.6in"}
+
+[Bullhead (*Cottus gobio*). Photo: Hans Hillewaert, CC BY-SA 4.0, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Cottus_gobio_(in_situ).jpg){style="font-size: 0.6em;"}
+
+![](images/common_bream_abramis_brama.jpg){fig-alt="A deep-bodied silver common bream swimming over gravel." width="2.6in"}
+
+[Common bream (*Abramis brama*). Photo: Harka Ákos, CC BY 3.0, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Abramis_brama_Hungary.jpg){style="font-size: 0.6em;"}
+:::
+
+::: {.column width="68%"}
+```{r fish_tiles}
+#| echo: false
+#| fig-width: 5.6
+#| fig-height: 4.2
+#| fig-alt: "Tile plot of abundance class (0 to 5) for each of 27 fish species at 29 sites ordered from source to mouth. Trout, bullhead, minnow and loach occupy the upstream sites; bream, roach, bleak and perch occupy the downstream sites; most cells are empty."
+fish_long <- doubs_spe %>%
+  pivot_longer(-site, names_to = "species", values_to = "abund")
+sp_order <- fish_long %>%
+  group_by(species) %>%
+  summarise(m = weighted.mean(site, abund)) %>%
+  arrange(desc(m)) %>%
+  pull(species)
+fish_long <- mutate(fish_long, species = factor(species, levels = sp_order))
+ggplot(filter(fish_long, abund > 0), aes(factor(site), species, fill = abund)) +
+  geom_tile() +
+  scale_fill_viridis_c(direction = -1, breaks = 1:5) +
+  labs(x = "Site (source → mouth)", y = NULL, fill = "Abundance\nclass") +
+  theme(axis.text.x = element_text(size = 6), axis.text.y = element_text(size = 6))
+```
+
+- Abundance is scored in **classes 0–5**, not counts. **`r round(100 * mean(as.matrix(fish) == 0))`%** of the cells are **0**.
+- Trout and bullhead at the top; bream, roach and bleak at the bottom. Species **replace** each other along the river.
+:::
+:::::
+
+## The 27 Species
+
+::: compact-table
+| Code | Species | Common name | Code | Species | Common name |
+|------|------------------|----------------|------|------------------|----------------|
+| CHA | *Cottus gobio* | bullhead | BRO | *Esox lucius* | pike |
+| TRU | *Salmo trutta* | brown trout | PER | *Perca fluviatilis* | perch |
+| VAI | *Phoxinus phoxinus* | minnow | BOU | *Rhodeus amarus* | bitterling |
+| LOC | *Barbatula barbatula* | stone loach | PSO | *Lepomis gibbosus* | pumpkinseed |
+| OMB | *Thymallus thymallus* | grayling | ROT | *Scardinius erythrophthalmus* | rudd |
+| BLA | *Telestes souffia* | souffia | CAR | *Cyprinus carpio* | common carp |
+| HOT | *Chondrostoma nasus* | common nase | TAN | *Tinca tinca* | tench |
+| TOX | *Parachondrostoma toxostoma* | soiffe | BCO | *Abramis brama* | common bream |
+| VAN | *Leuciscus leuciscus* | dace | PCH | *Ameiurus melas* | black bullhead |
+| CHE | *Squalius cephalus* | chub | GRE | *Gymnocephalus cernua* | ruffe |
+| BAR | *Barbus barbus* | barbel | GAR | *Rutilus rutilus* | roach |
+| SPI | *Alburnoides bipunctatus* | spirlin | BBO | *Blicca bjoerkna* | white bream |
+| GOU | *Gobio gobio* | gudgeon | ABL | *Alburnus alburnus* | bleak |
+|  |  |  | ANG | *Anguilla anguilla* | eel |
+:::
+
+The codes are the French common names (TRU = *truite*, BRO = *brochet*, GAR = *gardon*). The original survey had 30 sites; the one with no fish was dropped, so the file has `r nrow(fish)`, renumbered. [📥 DoubsSpe.csv](data/DoubsSpe.csv){.btn .btn-primary download="DoubsSpe.csv"} [📥 DoubsEnv.csv](data/DoubsEnv.csv){.btn .btn-primary download="DoubsEnv.csv"} [📥 Script skeleton](scripts/21_nmds_cluster_analysis.R){.btn .btn-primary download="21_nmds_cluster_analysis.R"}
+
+## Part 2 · Why Not PCA? {.divider}
+
+## The Double-Zero Problem, on Real Fish
+
+::::: columns
+::: {.column width="50%"}
+```{r double_zero}
+#| echo: true
+#| class-output: tight-code
+# site 1: the source. site 22: a polluted site
+fish[c(1, 22), colSums(fish[c(1, 22), ]) > 0]
+
+# species missing from BOTH
+sum(fish[1, ] == 0 & fish[22, ] == 0)
+
+# distance from site 1 to sites 2 and 22
+as.matrix(fish_euc)[1, c(2, 22)]    # Euclidean
+as.matrix(fish_bray)[1, c(2, 22)]   # Bray-Curtis
+```
+:::
+
+::: {.column width="50%"}
+### Shared absence is not shared biology
+
+- Sites 1 and 22 share **no species at all**, but both lack the same `r sum(fish[1, ] == 0 & fish[22, ] == 0)` species.
+- **Euclidean** distance counts each shared zero as agreement. Of all `r nrow(fish) - 1` sites, the one it puts **closest** to the source spring is polluted site **`r names(which.min(as.matrix(fish_euc)[1, -1]))`** (`r round(min(as.matrix(fish_euc)[1, -1]), 1)`), closer than the next site downstream (`r round(as.matrix(fish_euc)[1, 2], 1)`).
+- **Bray–Curtis** ignores joint absences. Sites 1 and 22 are **completely different** (`r round(as.matrix(fish_bray)[1, 22], 2)`); sites 1 and 2 share trout (`r round(as.matrix(fish_bray)[1, 2], 2)`).
+
+::: callout-note
+Week 13 introduced this problem. PCA is built on Euclidean distance, so it inherits it.
+:::
+:::
+:::::
+
+## What PCA Does With the Fish
+
+::::: columns
+::: {.column width="50%"}
+```{r pca_vs_nmds}
+#| echo: false
+#| fig-width: 4.4
+#| fig-height: 5.6
+#| fig-alt: "Two ordinations of the 29 Doubs sites joined in river order and coloured by distance from source. In the PCA the gradient folds back on itself and the species-poor source site 1 sits beside polluted sites 22 to 24. In the NMDS the sites run in order from the source on the left to the mouth on the right, with 22 to 24 pulled away below."
+ord_plot <- function(df, x, y, title) {
+  ggplot(df, aes({{ x }}, {{ y }})) +
+    geom_path(colour = "grey75") +
+    geom_point(aes(colour = das), size = 2) +
+    geom_text(aes(label = site), size = 2.2, vjust = -0.9) +
+    scale_colour_viridis_c(name = "km from\nsource") +
+    labs(title = title)
+}
+ord_plot(pca_df, PC1, PC2, "PCA (Euclidean)") /
+  ord_plot(nmds_df, NMDS1, NMDS2, "NMDS (Bray–Curtis)") +
+  plot_layout(guides = "collect")
+```
+:::
+
+::: {.column width="50%"}
+### Same 29 sites, two maps
+
+- The line joins the sites **in river order**.
+- **PCA**: the gradient bends back on itself, and site 1 lands **next to 22–24**, because all four are species-poor. Sharing absences makes them look alike.
+- **NMDS** on Bray–Curtis: the sites run from source to mouth, and 22–24 sit apart. They are odd for a **different** reason, which we will find in Part 10.
+- The PCA's PC1 still holds `r round(100 * summary(fish_pca)$importance[2, 1], 1)`% of the variance. A big percentage does not make a map right.
+:::
+:::::
+
+## Part 3 · Bray–Curtis Dissimilarity {.divider}
+
+## Bray–Curtis, By Hand
+
+::::: columns
+::: {.column width="50%"}
+$$BC_{jk} = \frac{\sum_i |y_{ij} - y_{ik}|}{\sum_i (y_{ij} + y_{ik})}$$
+
+```{r bc_example}
+#| echo: true
+#| class-output: tight-code
+fish[c(5, 6), colSums(fish[c(5, 6), ]) > 0]
+
+two <- fish[c(5, 6), ]
+sum(abs(two[1, ] - two[2, ])) / sum(two)
+
+vegdist(two, method = "bray")
+```
+:::
+
+::: {.column width="50%"}
+### Read it as "how much would have to move?"
+
+- **Top**: for each species, how far apart the two sites are. Species absent from both add **0**.
+- **Bottom**: everything at both sites together.
+- Sites 5 and 6: `r sum(abs(ex_tab[1, ] - ex_tab[2, ]))` / `r sum(ex_tab)` = **`r round(ex_bc, 3)`**.
+- 0 = identical communities. 1 = no species in common.
+- Abundant species weigh more than rare ones. For presence/absence data, the same formula is **Sørensen**; `vegdist(x, "bray", binary = TRUE)`.
+:::
+:::::
+
+## The Whole Matrix
+
+::::: columns
+::: {.column width="58%"}
+```{r bc_heatmap}
+#| echo: false
+#| fig-width: 4.8
+#| fig-height: 4.4
+#| fig-alt: "Heat map of Bray–Curtis dissimilarity between all 29 Doubs sites in river order. Neighbouring sites are similar (pale) along the diagonal; upstream and downstream sites are very different (dark), and sites 22 to 24 form a dark cross where they differ from almost everything."
+as.matrix(fish_bray) %>%
+  as_tibble(rownames = "a") %>%
+  pivot_longer(-a, names_to = "b", values_to = "bc") %>%
+  mutate(across(c(a, b), \(s) factor(s, levels = 1:29))) %>%
+  ggplot(aes(a, b, fill = bc)) +
+  geom_tile() +
+  scale_fill_viridis_c(option = "magma", direction = -1, name = "Bray–\nCurtis") +
+  labs(x = "Site", y = "Site") +
+  coord_fixed() +
+  theme(axis.text = element_text(size = 5))
+```
+:::
+
+::: {.column width="42%"}
+### What NMDS will be handed
+
+- `r nrow(fish)` sites give `r nrow(fish) * (nrow(fish) - 1) / 2` pairs: **one number per pair**.
+- Pale along the diagonal: neighbours are alike. Dark corners: the source and the mouth share nothing.
+- The dark **cross at 22–24**: these sites differ from almost everything.
+- From here on, every method works on this matrix, **not** on the species table.
+:::
+:::::
+
+## Part 4 · How NMDS Works {.divider}
+
+## The Idea: Keep the Order, Not the Distances
+
+::::: columns
+::: {.column width="50%"}
+### Non-metric multidimensional scaling
+
+1.  Compute the dissimilarity matrix (Bray–Curtis).
+2.  Choose **k** dimensions, usually 2.
+3.  Put the sites down **at random**.
+4.  Compare the map distances with the dissimilarities by **rank**: is the most different pair the farthest apart, the second most different the second farthest, and so on?
+5.  Measure the mismatch, the **stress**, and nudge the points to lower it. Repeat until it stops falling.
+6.  Restart from many random maps and keep the best, so you do not get stuck in a **local minimum**.
+:::
+
+::: {.column width="50%"}
+### Why "non-metric"
+
+- PCA keeps the actual **distances** (Euclidean).
+- NMDS keeps only their **rank order**. A dissimilarity of 0.9 vs 0.8 just has to be "farther", not "12% farther".
+- That suits Bray–Curtis: past about 0.8 every pair of sites is "nearly nothing in common" and the exact number means little.
+- The price: **no eigenvalues**, no "% variance" per axis, and the answer depends on the random start.
+:::
+:::::
+
+## From a Random Start to a Map
+
+::: {.scaling-fig}
+```{r random_vs_final}
+#| echo: false
+#| fig-width: 8
+#| fig-height: 3.4
+#| fig-alt: "Two maps of the 29 Doubs sites coloured by distance from source. The random starting configuration is scattered with no pattern and has stress 0.44; the final NMDS has the sites ordered from source to mouth with stress 0.07."
+set.seed(1)
+start_xy <- matrix(runif(2 * nrow(fish), -1, 1), ncol = 2)
+start_fit <- monoMDS(fish_bray, y = start_xy, k = 2, maxit = 0)
+start_df <- as_tibble(start_xy, .name_repair = ~ c("NMDS1", "NMDS2")) %>%
+  bind_cols(doubs_env)
+ord_plot(start_df, NMDS1, NMDS2,
+         paste("Random start: stress =", round(start_fit$stress, 2))) +
+  ord_plot(nmds_df, NMDS1, NMDS2,
+           paste("After metaMDS(): stress =", round(stress, 3))) +
+  plot_layout(guides = "collect")
+```
+:::
+
+The algorithm moves the points from the left map to the right one, step by step. The stress falls from **`r round(start_fit$stress, 2)`** to **`r round(stress, 3)`**. It has never been told where the sites are on the river; the order on the right comes from the fish alone.
+
+## Stress and the Shepard Diagram
+
+::::: columns
+::: {.column width="50%"}
+```{r shepard}
+#| echo: true
+#| fig-width: 4
+#| fig-height: 3.8
+#| fig-alt: "Shepard diagram for the Doubs NMDS: ordination distance plotted against Bray–Curtis dissimilarity for all 406 site pairs, with a red stepped monotone line that the points follow closely. Non-metric fit R-squared is 0.995."
+stressplot(fish_nmds)
+```
+:::
+
+::: {.column width="50%"}
+### One point per pair of sites
+
+- **x**: Bray–Curtis dissimilarity. **y**: distance on the NMDS map.
+- The red **step line** is the best line that only goes up (a monotone regression). Stress measures how far the points sit from it.
+- Here stress = **`r round(stress, 3)`**: tight around the line.
+
+### Clarke's (1993) rules of thumb
+
+::: compact-table
+| Stress | Reading |
+|--------|-----------------------------------|
+| \< 0.05 | excellent |
+| 0.05–0.10 | good: safe to interpret |
+| 0.10–0.20 | usable, don't trust fine detail |
+| \> 0.20 | doubtful; try more dimensions |
+| \> 0.30 | close to random |
+:::
+:::
+:::::
+
+## How Many Dimensions?
+
+::::: columns
+::: {.column width="50%"}
+```{r stress_k}
+#| echo: true
+#| fig-width: 4
+#| fig-height: 3
+#| fig-alt: "Stress against number of NMDS dimensions for the Doubs fish: 0.20 with one dimension, 0.07 with two, then small gains with three and four."
+stress_k <- map_dbl(1:4, \(k) {
+  set.seed(42)
+  metaMDS(fish, distance = "bray", k = k,
+          trymax = 50, trace = 0)$stress
+})
+
+tibble(k = 1:4, stress = stress_k) %>%
+  ggplot(aes(k, stress)) +
+  geom_line() + geom_point() +
+  geom_hline(yintercept = c(0.1, 0.2),
+             linetype = "dashed")
+```
+:::
+
+::: {.column width="50%"}
+### A scree plot for stress
+
+- Stress always falls as **k** grows; more room makes the map easier to fit.
+- One dimension: **`r round(stress_k[1], 2)`**. Two: **`r round(stress_k[2], 3)`**. Three: `r round(stress_k[3], 3)`.
+- The big drop is from 1 to 2, and 2 is already "good". Keep **k = 2**.
+- Unlike PCA, a 3-D NMDS is **not** the 2-D one plus an extra axis. It is a different fit, and its first two axes can differ.
+:::
+:::::
+
+## Part 5 · NMDS in vegan {.divider}
+
+## Running NMDS: `metaMDS()`
+
+::::: columns
+::: {.column width="55%"}
+```{r metamds_call}
+#| echo: true
+#| eval: false
+set.seed(42)
+fish_nmds <- metaMDS(fish, distance = "bray",
+                     k = 2, trymax = 100)
+fish_nmds
+```
+
+```{r metamds_print}
+#| echo: false
+#| class-output: tight-code
+writeLines(capture.output(fish_nmds)[c(5:13)])
+```
+
+::: callout-warning
+Do **not** add a constant (like `+ 0.1`) to get rid of zeros. It turns every shared absence into a shared presence, the exact problem Bray–Curtis was chosen to avoid. A site with **no** species at all is the only thing to remove.
+:::
+:::
+
+::: {.column width="45%"}
+### What `metaMDS()` does for you
+
+- Takes the **species table** and computes Bray–Curtis itself.
+- Checks whether to transform: square-root if the largest value is over 50, Wisconsin double standardization if over 9. With classes 0–5, it does **neither**.
+- Runs **`trymax`** random starts and keeps the best; "best solution repeated" means two starts found it.
+- **Centres** the result and rotates it so NMDS1 is the main direction of spread. That is the only sense in which axis 1 is "first".
+- Adds **species scores**: each species placed at the weighted average of the sites where it occurs.
+
+:::
+:::::
+
+## The NMDS Map
+
+::::: columns
+::: {.column width="62%"}
+```{r nmds_map}
+#| echo: true
+#| fig-width: 5.4
+#| fig-height: 4.4
+#| fig-alt: "NMDS of the 29 Doubs sites coloured by river reach, with grey species codes at their weighted-average positions. Upstream sites and trout, bullhead and minnow are on the left; downstream sites and bream, roach and bleak are on the right."
+nmds_df <- as_tibble(scores(fish_nmds, display = "sites")) %>%
+  bind_cols(doubs_env)
+spp_df <- as_tibble(scores(fish_nmds, display = "species"),
+                    rownames = "species")
+
+ggplot(nmds_df, aes(NMDS1, NMDS2)) +
+  geom_text(data = spp_df, aes(label = species),
+            colour = "grey55", size = 2.5) +
+  geom_point(aes(colour = reach), size = 2.5) +
+  geom_text_repel(aes(label = site), size = 2.2) +
+  coord_fixed()
+```
+:::
+
+::: {.column width="38%"}
+### How to read it
+
+- **Close = similar communities.** Distance is the only thing that matters.
+- The axes have **no units** and no "% variance". Don't label them with one.
+- The species codes sit where they are most abundant: **TRU**, **CHA**, **VAI** on the upstream side; **BCO**, **GAR**, **ABL** downstream.
+- Sites 22–24 sit below the main sequence: downstream in position, but missing many downstream species.
+:::
+:::::
+
+## Part 6 · Cluster Analysis {.divider}
+
+## Letting the Data Make the Groups
+
+::::: columns
+::: {.column width="58%"}
+```{r dendrogram}
+#| echo: true
+#| fig-width: 5
+#| fig-height: 3.8
+#| fig-alt: "Dendrogram from average-linkage clustering of Bray–Curtis dissimilarities among the 29 sites, with three groups boxed: a mainly upstream group, a mid- and downstream group, and a small group of sites 22, 23 and 24."
+fish_clust <- hclust(fish_bray,
+                     method = "average")
+
+plot(fish_clust, hang = -1, cex = 0.7,
+     main = NULL, xlab = "", sub = "")
+rect.hclust(fish_clust, k = 3)
+```
+:::
+
+::: {.column width="42%"}
+### Hierarchical clustering
+
+- Start with each site alone. Join the two most similar; repeat until everything is one group.
+- **Average linkage** (UPGMA): the distance between two groups is the average of all the pairs between them.
+- The **height** of a join is the dissimilarity at which it happened.
+- Cut the tree at **k** groups with `cutree()`. Here `k = 3`.
+- Other linkages (single, complete, `ward.D2`) can give different trees. Say which you used.
+:::
+:::::
+
+## Clusters on the Map
+
+::::: columns
+::: {.column width="58%"}
+```{r clusters_on_nmds}
+#| echo: true
+#| fig-width: 5
+#| fig-height: 3.8
+#| fig-alt: "The NMDS map with sites coloured by their cluster from the dendrogram and outlined with convex hulls: an upstream cluster on the left, a large mid- and downstream cluster across the top right, and sites 22 to 24 as a separate cluster at the bottom."
+nmds_df <- nmds_df %>%
+  mutate(cluster = factor(cutree(fish_clust, k = 3)))
+
+hulls <- nmds_df %>%
+  group_by(cluster) %>%
+  slice(chull(NMDS1, NMDS2))
+
+ggplot(nmds_df, aes(NMDS1, NMDS2, colour = cluster)) +
+  geom_polygon(data = hulls, aes(fill = cluster),
+               alpha = 0.15) +
+  geom_text(aes(label = site), size = 3) +
+  coord_fixed()
+```
+:::
+
+::: {.column width="42%"}
+```{r cluster_table}
+#| echo: true
+table(cluster = nmds_df$cluster,
+      reach = nmds_df$reach)
+```
+
+- The tree and the NMDS were computed separately, from the same matrix, and they **agree**.
+- The clusters do **not** match our three reaches. Those were cut at 100 and 250 km **by us**. The fish draw the upstream boundary in a slightly different place.
+- And the fish put **22–24** in a group of their own.
+:::
+:::::
+
+## Part 7 · PERMANOVA {.divider}
+
+## Testing Groups With a Distance Matrix {.dense}
+
+::::: columns
+::: {.column width="50%"}
+### The question
+
+Do fish communities differ among the three reaches?
+
+- **H₀**: the reaches have the same community **centroid**.
+- With one response we would run an ANOVA. With 27 species and Bray–Curtis distances, we run **PERMANOVA** (Anderson 2001).
+- Last week: the same test on the cobra lilies, with **Euclidean** distance. Today only the distance changes.
+
+### How it works
+
+1.  Split the squared dissimilarities into **within-group** and **between-group** sums of squares, as an ANOVA does.
+2.  Form a **pseudo-*F*** from them.
+3.  **Shuffle** the reach labels many times and recompute *F* each time.
+4.  *p* = the share of shuffled *F*s at least as large as the real one.
+:::
+
+::: {.column width="50%"}
+```{r adonis}
+#| echo: true
+#| class-output: tight-code
+set.seed(42)
+fish_perm <- adonis2(fish ~ reach,
+                     data = doubs_env,
+                     method = "bray",
+                     permutations = 999)
+fish_perm
+```
+
+- Reach explains **R² = `r round(perm_R2, 2)`** of the Bray–Curtis variation: pseudo-*F* = `r round(perm_F, 2)`, *p* = `r fish_perm[["Pr(>F)"]][1]`.
+- The formula works like `lm()`: you can add factors, covariates and interactions.
+:::
+:::::
+
+## The Null Distribution Is Real
+
+::::: columns
+::: {.column width="55%"}
+```{r perm_null}
+#| echo: true
+#| fig-width: 4.4
+#| fig-height: 3.2
+#| fig-alt: "Histogram of 999 pseudo-F values from shuffled reach labels, nearly all below 3, with a red line at the observed pseudo-F of 9.34 far to the right."
+perm_null <- permustats(fish_perm)$permutations[, 1]
+
+ggplot(tibble(F = perm_null), aes(F)) +
+  geom_histogram(bins = 30, fill = "grey70") +
+  geom_vline(xintercept = perm_F, colour = "red") +
+  labs(x = "pseudo-F with shuffled labels")
+```
+:::
+
+::: {.column width="45%"}
+### No table, no assumption of normality
+
+- Each bar is pseudo-*F* from one shuffle of the reach labels: what *F* looks like when reach means nothing.
+- The largest of the 999 is `r round(max(perm_null), 2)`. The real one is **`r round(perm_F, 2)`**.
+- None reached it, so *p* = (0 + 1) / (999 + 1) = **0.001**. That is the **smallest** *p* 999 permutations can give; report it as *p* = 0.001, not *p* = 0.
+:::
+:::::
+
+## Which Reaches Differ?
+
+::::: columns
+::: {.column width="55%"}
+```{r pairwise}
+#| echo: true
+library(pairwiseAdonis)   # GitHub only, see last week
+
+set.seed(42)
+pair_tests <- pairwise.adonis(fish, doubs_env$reach,
+                              sim.method = "bray",
+                              p.adjust.m = "holm",
+                              perm = 999)
+```
+:::
+
+::: {.column width="45%"}
+```{r pairwise_print}
+#| echo: true
+#| class-output: tight-code
+pair_tests %>%
+  select(pairs, R2, p.adjusted) %>%
+  mutate(R2 = round(R2, 2))
+```
+
+- No Tukey test here. `pairwise.adonis()` runs the PERMANOVA again on each **pair** and Holm-adjusts the three *p*-values. Read `p.adjusted`, not its `sig` column.
+- Upstream vs downstream differ the most (R² = `r round(pair_tests$R2[2], 2)`), as the map suggests.
+- Last week you used it on Euclidean distance; here it is Bray–Curtis.
+:::
+:::::
+
+## Part 8 · Dispersion: PERMANOVA's Catch {.divider}
+
+## Location or Spread?
+
+::::: columns
+::: {.column width="55%"}
+```{r betadisper}
+#| echo: true
+#| class-output: tight-code
+#| fig-width: 4.2
+#| fig-height: 3
+#| fig-alt: "Box plots of each site's distance to its reach centroid: the three reaches have similar spreads, medians near 0.3."
+fish_disp <- betadisper(fish_bray, doubs_env$reach)
+
+set.seed(42)
+permutest(fish_disp, permutations = 999)
+
+boxplot(fish_disp, ylab = "Distance to centroid")
+```
+:::
+
+::: {.column width="45%"}
+### `betadisper()`: the Levene test of PERMANOVA
+
+- A significant PERMANOVA means the groups differ in **location** (centroids), in **spread** (dispersion), or both.
+- `betadisper()` measures each site's distance to its group's centroid and tests whether those distances differ.
+- Here the spreads are similar: *F* = `r round(disp_test$tab$F[1], 2)`, *p* = `r disp_test$tab[["Pr(>F)"]][1]`. So the PERMANOVA result is about **location**: the reaches have different fish.
+:::
+:::::
+
+## Who Is Fooled by Spread? A Simulation
+
+```{r dispersion_sim}
+#| echo: false
+#| cache: true
+set.seed(2026)
+sim_once <- function(nA, nB, sdB) {
+  x <- rbind(matrix(rnorm(2 * nA, 0, 1), ncol = 2),
+             matrix(rnorm(2 * nB, 0, sdB), ncol = 2))
+  g <- factor(rep(c("A", "B"), c(nA, nB)))
+  d <- dist(x)
+  c(PERMANOVA = adonis2(d ~ g, permutations = 199)[["Pr(>F)"]][1] < 0.05,
+    ANOSIM    = anosim(d, g, permutations = 199)$signif < 0.05,
+    betadisper = anova(betadisper(d, g))[["Pr(>F)"]][1] < 0.05)
+}
+sim_rates <- function(nA, nB, sdB, reps = 200) {
+  rowMeans(replicate(reps, sim_once(nA, nB, sdB)))
+}
+sim_bal   <- sim_rates(20, 20, 3)
+sim_unbal <- sim_rates(30, 10, 3)
+```
+
+::::: columns
+::: {.column width="55%"}
+```{r dispersion_example}
+#| echo: false
+#| fig-width: 4.6
+#| fig-height: 3.4
+#| fig-alt: "Two simulated groups with the same centre: group A tightly clustered, group B spread three times wider around it."
+set.seed(3)
+demo <- tibble(x = c(rnorm(20, 0, 1), rnorm(20, 0, 3)),
+               y = c(rnorm(20, 0, 1), rnorm(20, 0, 3)),
+               group = rep(c("A", "B"), each = 20))
+ggplot(demo, aes(x, y, colour = group)) +
+  geom_point(size = 2) +
+  stat_ellipse() +
+  coord_fixed() +
+  labs(title = "Same centre, different spread")
+```
+:::
+
+::: {.column width="45%"}
+### `r 200` simulated datasets like this one
+
+Share called "significant" (α = 0.05) when the **only** difference is spread:
+
+| Test | 20 vs 20 | 30 vs 10 |
+|--------------|---------|---------|
+| PERMANOVA | `r sim_bal["PERMANOVA"]` | `r sim_unbal["PERMANOVA"]` |
+| ANOSIM | `r sim_bal["ANOSIM"]` | `r sim_unbal["ANOSIM"]` |
+| betadisper | `r sim_bal["betadisper"]` | `r sim_unbal["betadisper"]` |
+
+- **Equal** group sizes: PERMANOVA holds its 5% error rate; ANOSIM calls nearly all of them "different".
+- **Unequal** sizes, small group more spread out: PERMANOVA inflates too.
+- So: **balance your design, and always run `betadisper()`** (Anderson & Walsh 2013).
+:::
+:::::
+
+## Part 9 · ANOSIM {.divider}
+
+## ANOSIM: The Rank-Based Alternative
+
+::::: columns
+::: {.column width="50%"}
+```{r anosim}
+#| echo: true
+#| class-output: tight-code
+set.seed(42)
+fish_anosim <- anosim(fish_bray, doubs_env$reach,
+                      permutations = 999)
+fish_anosim
+```
+
+$$R = \frac{\bar r_B - \bar r_W}{N(N-1)/4}$$
+
+- $\bar r_B$, $\bar r_W$: mean **rank** of the between- and within-group dissimilarities; *N* = number of sites.
+:::
+
+::: {.column width="50%"}
+### Reading R
+
+- **R = 1**: every within-group pair is more similar than every between-group pair.
+- **R ≈ 0**: grouping makes no difference.
+- **R \< 0**: sites are *more* alike **between** groups than within, usually a sign of a strange grouping.
+- Here **R = `r round(fish_anosim$statistic, 2)`**, *p* = `r fish_anosim$signif`: reaches clearly separated, with overlap.
+
+::: callout-warning
+ANOSIM is still common in older papers, so you need to read it. But as the simulation showed, it cannot tell spread from location. Use **PERMANOVA + `betadisper()`** for your own work.
+:::
+:::
+:::::
+
+## Part 10 · What Drives the Pattern? {.divider}
+
+## `envfit()`: Environment on the Map
+
+::::: columns
+::: {.column width="50%"}
+```{r envfit}
+#| echo: true
+#| class-output: tight-code
+set.seed(42)
+fish_envfit <- envfit(fish_nmds,
+                      doubs_env %>% select(das:dbo),
+                      permutations = 999)
+fish_envfit
+```
+:::
+
+::: {.column width="50%"}
+### One regression per variable
+
+- For each environmental variable, `envfit()` finds the **direction** on the NMDS map along which it increases fastest (the arrow) and how well the sites' positions predict it (**r²**).
+- The *p*-value comes from shuffling the variable among sites.
+- Strongest: distance from source **das** (r² = `r round(fish_envfit$vectors$r[["das"]], 2)`), oxygen **oxy** (`r round(fish_envfit$vectors$r[["oxy"]], 2)`), BOD **dbo** (`r round(fish_envfit$vectors$r[["dbo"]], 2)`).
+- **pH** does nothing (r² = `r round(fish_envfit$vectors$r[["pH"]], 2)`, *p* = `r fish_envfit$vectors$pvals[["pH"]]`).
+:::
+:::::
+
+## The Answer to Sites 22–24
+
+::::: columns
+::: {.column width="58%"}
+```{r envfit_plot}
+#| echo: true
+#| fig-width: 5
+#| fig-height: 4.2
+#| fig-alt: "NMDS map with environmental arrows. Distance from source and discharge point right, toward the downstream sites; altitude and oxygen point left; phosphate, ammonium and BOD point down toward sites 22, 23 and 24, which are highlighted."
+# arrow length = sqrt(r2); x 1.3 to fit the map
+arrows <- as_tibble(scores(fish_envfit, "vectors") * 1.3,
+                    rownames = "var")
+
+ggplot(nmds_df, aes(NMDS1, NMDS2)) +
+  geom_point(aes(colour = site %in% 22:24), size = 2) +
+  geom_segment(data = arrows, aes(x = 0, y = 0,
+               xend = NMDS1, yend = NMDS2),
+               arrow = arrow(length = unit(0.15, "cm"))) +
+  geom_text_repel(data = arrows, aes(label = var)) +
+  scale_colour_manual(values = c("grey60", "red"),
+                      labels = c("other", "22–24")) +
+  labs(colour = NULL) +
+  coord_fixed()
+```
+:::
+
+::: {.column width="42%"}
+### Two gradients, not one
+
+- **Across**: das, discharge (deb), nitrate and hardness point downstream; altitude and slope point upstream. That is the river's natural length.
+- **Down**: phosphate (pho), ammonium (amm) and BOD (dbo) point at **sites 22–24**, where oxygen is lowest (`r min(doubs_env$oxy[22:24])` mg/L vs `r round(median(doubs_env$oxy), 1)` mg/L median).
+- Sites 22–24 are **organically polluted**. They lost the fish that need clean, oxygenated water.
+- `envfit()` is correlation, not experiment, and it assumes a straight-line gradient across the map.
+:::
+:::::
+
+## Part 11 · Wrapping Up {.divider}
+
+## Reporting an NMDS and PERMANOVA
+
+::::: columns
+::: {.column width="55%"}
+### Methods
+
+> "Fish abundance classes at `r nrow(fish)` sites were compared with Bray–Curtis dissimilarity and ordinated by NMDS in two dimensions (`vegan::metaMDS()`, 100 random starts). Communities among reaches were compared with PERMANOVA (`adonis2()`, 999 permutations), after testing homogeneity of dispersion with `betadisper()`. Environmental variables were fitted to the ordination with `envfit()`."
+
+### Results
+
+> "The two-dimensional NMDS had stress `r round(stress, 2)`. Reach explained `r round(100 * perm_R2)`% of the variation in community composition (PERMANOVA pseudo-*F*~2,`r fish_perm$Df[2]`~ = `r round(perm_F, 2)`, *p* = 0.001), with similar dispersion among reaches (*p* = `r disp_test$tab[["Pr(>F)"]][1]`)."
+:::
+
+::: {.column width="45%"}
+### Always include
+
+1.  The **dissimilarity** measure and any transformation
+2.  **k** and the **stress**
+3.  For PERMANOVA: pseudo-*F*, df, **R²**, *p* and the number of permutations
+4.  The **dispersion** test
+5.  How you made any groups (by hand, or by clustering, and which linkage)
+
+### Never
+
+- "% variance" on an NMDS axis
+- A PERMANOVA with no dispersion check
+:::
+:::::
+
+## Which Tool, When?
+
+| You have | You want | Use |
+|--------------------------------|--------------------------|--------------------|
+| Continuous, correlated traits | a map, the main axes | **PCA** (weeks 13–14) |
+| The same, plus predictors | how much they explain | **RDA** (week 14) |
+| Species abundances, many zeros | a map | **NMDS** on Bray–Curtis |
+| Species abundances | groups from the data | **Cluster analysis** (`hclust`) |
+| Any dissimilarity matrix | test groups or predictors | **PERMANOVA** (`adonis2`) + **`betadisper`** |
+| Older papers | to read their test | **ANOSIM** (know its weakness) |
+| An ordination + environment | what lines up with it | **`envfit()`** |
+
+## Summary
+
+::::: columns
+::: {.column width="50%"}
+### What we did
+
+- Euclidean distance puts the source spring next to the polluted sites because both **lack** species. **Bray–Curtis** ignores shared absences.
+- **NMDS** keeps the rank order of dissimilarities. Stress `r round(stress, 3)` in 2-D: good.
+- **Clustering** found the same structure and isolated sites 22–24.
+- **PERMANOVA**: reach explains `r round(100 * perm_R2)`% (*p* = 0.001); **dispersion** similar, so it's location.
+- **envfit()**: the length of the river, plus a **pollution** gradient at 22–24.
+:::
+
+::: {.column width="50%"}
+### What to carry forward
+
+- **Choose the distance first.** The method follows from it.
+- NMDS axes have **no meaning and no % variance**. Read distances.
+- Check **stress** and the **Shepard** diagram before you read a map.
+- Always pair PERMANOVA with **`betadisper()`**, and keep groups balanced.
+- Prefer PERMANOVA over ANOSIM.
+:::
+:::::
+
+## Readings
+
+- **Gotelli & Ellison**, *A Primer of Ecological Statistics*, **Ch. 12** — The Analysis of Multivariate Data (distances, NMDS, cluster analysis)
+- **Quinn & Keough**, *Experimental Design and Data Analysis for Biologists*, **Ch. 18** — Multidimensional scaling and cluster analysis
+- **Borcard, Gillet & Legendre**, *Numerical Ecology with R*, **Ch. 3–5** — the Doubs fish data, dissimilarities, clustering and ordination in vegan
+- Anderson, M.J. (2001). A new method for non-parametric multivariate analysis of variance. *Austral Ecology* 26: 32–46.
+- Anderson, M.J. & Walsh, D.C.I. (2013). PERMANOVA, ANOSIM, and the Mantel test in the face of heterogeneous dispersions: what null hypothesis are you testing? *Ecological Monographs* 83: 557–574.

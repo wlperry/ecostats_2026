@@ -1,0 +1,337 @@
+---
+order: 14
+week: 9
+title: "Activity: Two-Way ANOVA Redux"
+subtitle: "The same machinery on data that fights back"
+description: "Hands-on activity: a second factorial ANOVA on the genuinely unbalanced Sargent & Lodge crayfish growth data — writing the factorial model, reading Anova(type = 3), using emmeans four ways to unpack an interaction, and checking whether a failed assumption changed the answer."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 14: Two-Way ANOVA Redux
+
+### Today's Objectives
+
+1.  Write a two-factor model with an interaction, and say what each term is
+2.  Read `Anova(model, type = 3)` on an unbalanced design
+3.  Use `emmeans` four ways: marginal, simple effects both directions, interaction contrast
+4.  Check the model with `check_model()` and decide whether a violation mattered
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/14_two_way_anova_redux.R){.btn .btn-primary download="14_two_way_anova_redux.R"}
+[📥 Crayfish growth data](data/sargent_lodge_crayfish.csv){.btn .btn-primary download="sargent_lodge_crayfish.csv"}
+
+-   Save the skeleton as `scripts/14_two_way_anova_redux.R`.
+-   Save the csv in your project's `data/` folder.
+:::
+
+::: callout-important
+## What you hand in
+
+-   Each section gives you the **shape** of the code — the function and its arguments with generic names — and you fill in the names from *this* dataset.
+-   The **✏️ Q** boxes are to answer out loud as we go. The only thing handed in is your **script**, marked **+ / −** (it runs top to bottom with no errors, or it does not).
+-   The skeleton is deliberately written so that **you can reuse it on your own two-factor data**. Swap the data read and the two factor names and the rest still runs.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · The design | 1–2 | 20 |
+| 2 · The model and its table | 3–4 | 25 |
+| 3 · Unpacking and checking | 5–8 | 60 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain — no labels, colors or themes. The goal is to read them.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Last time you fitted a balanced factorial model and read its table. Today the design is **unbalanced**, so the order of the terms and the type of sums of squares start to matter, and you meet `emmeans` as the tool that untangles an interaction.
+
+| Question | Tool today |
+|---------------------------|------------------------------------|
+| What does the design look like? | cell counts, cell means, interaction plot |
+| What is the model? | `lm(y ~ x1 * x2)` with sum-to-zero contrasts |
+| Which terms matter? | `Anova(model, type = 3)`, `eta_squared()` |
+| Where is the interaction? | `emmeans` four ways, `emmip()` |
+| Can I trust it? | `check_model()`, a log refit |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — The design *(lecture Parts 1–2)*
+
+# Section 1 · Libraries and data
+
+*Written for you in the skeleton.*
+
+``` r
+library(car)         # Anova()
+library(emmeans)     # emmeans(), emmip(), contrast()
+library(effectsize)  # eta_squared()
+library(performance) # check_model(), check_normality()
+library(janitor)     # clean_names()
+library(tidyverse)
+
+cray_df <- read_csv("data/sargent_lodge_crayfish.csv") %>%
+  clean_names() %>%
+  mutate(range = factor(range, levels = c("Native", "Invasive")),
+         lake  = factor(lake,  levels = c("Big", "High", "Papoose")))
+```
+
+------------------------------------------------------------------------
+
+# Section 2 · Look at the design before you model it
+
+The cell counts, then the cell means.
+
+``` r
+# the shape:
+#   df %>% count(factor_1, factor_2) %>%
+#     pivot_wider(names_from = factor_2, values_from = n)
+```
+
+**▶ YOUR CODE:** count the cells, and pivot them into a 2 × 3 table.
+
+``` r
+# the shape:
+#   df %>% group_by(factor_1, factor_2) %>%
+#     summarise(n = n(), mean = mean(response), sd = sd(response),
+#               .groups = "drop")
+```
+
+**▶ YOUR CODE:** build `cray_cells` — `n`, `mean` and `sd` for all six cells.
+
+------------------------------------------------------------------------
+
+Now two plots.
+
+``` r
+# the shape:
+#   ggplot(df, aes(factor_2, response, fill = factor_1)) + geom_boxplot()
+#
+#   ggplot(cells, aes(factor_2, mean, color = factor_1, group = factor_1)) +
+#     geom_line() + geom_point()
+```
+
+**▶ YOUR CODE:** a boxplot of the raw data, then an interaction plot of the cell means.
+
+✏️ **Q1:** In the interaction plot, are the lines parallel? Do they cross? Describe the *shape* in one sentence.
+
+------------------------------------------------------------------------
+
+Before any model, check the design for confounds.
+
+``` r
+# the shape:
+#   df %>% group_by(factor_1) %>%
+#     summarise(days = paste(sort(unique(days)), collapse = ", "),
+#               mean_temp = mean(avg_temp), n = n())
+```
+
+**▶ YOUR CODE:** run it, and look at `days` and `avg_temp` by `range`.
+
+✏️ **Q2:** `days` is perfectly confounded with `range`. The response is growth *per day* — what does that fix, and what does it **not** fix? Which of the three model terms are unaffected?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — The model and its table *(lecture Parts 3–5)*
+
+# Section 3 · Write the factorial model
+
+A two-factor model with an interaction has **three** terms. Written out in full:
+
+``` r
+# the shape, written the long way:
+#   model <- lm(y ~ x1 + x2 + x1:x2, data = df)
+#
+# and the shorthand that means exactly the same thing:
+#   model <- lm(y ~ x1 * x2, data = df)
+```
+
+- `x1` — the first main effect
+- `x2` — the second main effect
+- `x1:x2` — the **interaction**, which asks whether `x1`'s effect is the same at every level of `x2`
+- `x1 * x2` — shorthand for all three
+
+Type III sums of squares need **sum-to-zero** contrasts, and contrasts are fixed when `lm()` runs. So the order is always **set → fit → test**.
+
+``` r
+# the shape:
+#   options(contrasts = c("contr.sum", "contr.poly"))
+#   model <- lm(y ~ x1 * x2, data = df)
+```
+
+**▶ YOUR CODE:** set the contrasts, then fit `cray_model` with `growth_per_day` as the response and `range` and `lake` as the two factors.
+
+✏️ **Q3:** Write out in words the null hypothesis each of the three terms tests.
+
+------------------------------------------------------------------------
+
+# Section 4 · Read the ANOVA table
+
+``` r
+# the shape:
+#   Anova(model, type = 3)
+```
+
+**▶ YOUR CODE:** run it on `cray_model`.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Unpacking it, and checking it *(lecture Parts 6–7)*
+
+# Section 5 · `emmeans`, four ways
+
+The interaction was significant, so the main effects are now conditional statements. These four calls are how you say what actually happened.
+
+**Way 1 — marginal means.**
+
+``` r
+# the shape:
+#   emmeans(model, ~ x1)
+```
+
+**▶ YOUR CODE:** the marginal means for `range`. Then compute the raw mean by `range` with `group_by()` / `summarise()` and compare.
+
+✏️ **Q4:** The EMM difference is bigger than the raw difference. Which direction is the raw mean biased, and which cells caused it?
+
+**Way 2 — simple effects of `range` within each lake.**
+
+``` r
+# the shape:
+#   pairs(emmeans(model, ~ x1 | x2))
+```
+
+**▶ YOUR CODE:** run it. The `|` means "separately within each level of".
+
+✏️ **Q5:** Write the result of the study in one sentence, using these three numbers.
+
+**Way 3 — simple effects of `lake` within each range.**
+
+``` r
+# the shape:
+#   pairs(emmeans(model, ~ x2 | x1))
+```
+
+**▶ YOUR CODE:** swap the two factors around.
+
+**Way 4 — the interaction contrast.**
+
+``` r
+# the shape:
+#   contrast(emmeans(model, ~ x1 * x2),
+#            interaction = c("pairwise", "pairwise"))
+```
+
+**▶ YOUR CODE:** run it. These are differences *of* differences.
+
+✏️ **Q6:** Only one of the four ways tells you **where in the design** the interaction lives. Which one, and why can the `Anova()` table never do that?
+
+**And the picture.**
+
+``` r
+# the shape:
+#   emmip(model, x1 ~ x2, CIs = TRUE)
+```
+
+**▶ YOUR CODE:** plot it.
+
+------------------------------------------------------------------------
+
+# Section 6 · Effect size
+
+``` r
+# the shape:
+#   eta_squared(Anova(model, type = 3))
+```
+
+**▶ YOUR CODE:** run it.
+
+✏️ **Q7:** Which term has the largest effect size? Is it the term the study was about? What does that suggest about designing the *next* experiment?
+
+------------------------------------------------------------------------
+
+# Section 7 · Check the model
+
+``` r
+# the shape:
+#   check_model(model, check = c("qq", "homogeneity", "outliers"))
+#   check_normality(model)
+#   check_heteroscedasticity(model)
+```
+
+**▶ YOUR CODE:** all three, on `cray_model`.
+
+✏️ **Q8:** Assumptions: which panels are unhappy, and what are they telling you? Does it match the `sd` column from Section 2?
+
+Now find out whether it matters.
+
+``` r
+# the shape:
+#   model_log <- lm(log(y) ~ x1 * x2, data = df)
+#   Anova(model_log, type = 3)
+#   check_normality(model_log)
+#   check_heteroscedasticity(model_log)
+```
+
+**▶ YOUR CODE:** refit on the log scale and re-check.
+
+✏️ **Q9:** You have two analyses that agree. Which do you report, and what one extra sentence do you owe the reader?
+
+------------------------------------------------------------------------
+
+# Section 8 · The figure
+
+``` r
+# the shape:
+#   as.data.frame(emmeans(model, ~ x1 * x2)) %>%
+#     ggplot(aes(x2, emmean, color = x1)) +
+#     geom_pointrange(aes(ymin = lower.CL, ymax = upper.CL),
+#                     position = position_dodge(0.3))
+```
+
+**▶ YOUR CODE:** build the figure from the model's estimated marginal means — points, error bars, axis labels with units, readable legend. This is the one plot worth polishing.
+
+✏️ **Q10:** Why build the figure from `emmeans()` output rather than from the raw cell means? On a *balanced* design, would it have mattered?
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+-   [ ] Write a two-factor model with an interaction, long form and shorthand
+-   [ ] Say why `options(contrasts = ...)` has to come before `lm()`
+-   [ ] Account for every df in a factorial `Anova()` table
+-   [ ] Read the interaction row first, and say what it does to the main effects
+-   [ ] Use `emmeans` four ways, and say which one localises an interaction
+-   [ ] Read a `check_model()` panel and the matching `check_*()` tests
+-   [ ] Decide whether a failed assumption changed your conclusion
+
+
+# Homework
+
+**[Homework 4 — Two-Way ANOVA](../../homeworks/factorial_anova_homework/factorial_anova_homework.qmd)**
+
+Covers Analysis of Variance and both two-way sessions. **Leaf area of shrubs and trees at four locations** (Reich et al. 1998): a one-way ANOVA that finds nothing, then a two-way that finds the shrub–tree difference flipping sign between locations. The design is badly unbalanced (2 to 21 plants per cell), so the SS types disagree.
+
+**Data:** [`reich_leaf_area.csv`](../../homeworks/factorial_anova_homework/data/reich_leaf_area.csv), from Quinn & Keough, Box 9-2. Ten questions, answered on the Word answer sheet linked from the homework page.
+
+Start a new script for it.

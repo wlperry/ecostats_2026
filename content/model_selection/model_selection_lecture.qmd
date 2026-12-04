@@ -1,0 +1,616 @@
+---
+metadata-files:
+  - ../../_templates/_lectures.yml
+title: "Lecture: Model Selection and AIC"
+subtitle: "Choosing among candidate models, honestly"
+description: "The information-theoretic approach to choosing among models: why stepwise selection by p-values misleads, likelihood and AIC, the small-sample AICc, ΔAIC and Akaike weights, writing an a priori candidate set from biological hypotheses, reading an AICc table, uninformative (pretending) variables, model averaging, the traps (same rows, same response, data dredging), and how AIC differs from a likelihood-ratio test. Worked on Loyn's Victorian forest birds."
+categories: [Model Selection, Regression, GLM]
+order: 17
+week: 11
+author: "Bill Perry"
+
+knitr:
+  opts_chunk:
+    paged.print: false
+    collapse: true
+format:
+  html:
+    downloads: [docx]
+  revealjs:
+    output-ext: "slides.html"
+  docx:
+    reference-doc: ../../ms_templates/custom-reference-compact.docx
+    fig-width: 2.5
+    fig-height: 2.5
+    fig-dpi: 300
+    dpi: 300            # tell Pandoc the real render dpi so it sizes figures correctly
+execute:
+  echo: true
+---
+
+```{r setup}
+#| include: false
+#| message: false
+#| warning: false
+library(AICcmodavg)
+library(MuMIn)
+library(performance)
+library(janitor)
+library(tidyverse)
+
+theme_set(theme_minimal(base_size = 9))
+
+# ---- Loyn's forest birds: the same 56 patches as week 7 ----
+bird_df <- read_csv("data/loyn_birds.csv", show_col_types = FALSE) %>%
+  mutate(log_area        = log10(area_ha),
+         log_dist        = log10(dist_m),
+         log_dist_larger = log10(dist_larger_m))
+
+bird_mods <- list(
+  null                 = lm(abundance ~ 1, data = bird_df),
+  area                 = lm(abundance ~ log_area, data = bird_df),
+  isolation            = lm(abundance ~ log_dist + log_dist_larger, data = bird_df),
+  grazing              = lm(abundance ~ grazing, data = bird_df),
+  history              = lm(abundance ~ year_isolated, data = bird_df),
+  area_grazing         = lm(abundance ~ log_area + grazing, data = bird_df),
+  area_grazing_history = lm(abundance ~ log_area + grazing + year_isolated, data = bird_df),
+  area_isolation       = lm(abundance ~ log_area + log_dist + log_dist_larger, data = bird_df),
+  full                 = lm(abundance ~ log_area + log_dist + log_dist_larger +
+                              year_isolated + grazing + altitude_m, data = bird_df)
+)
+
+bird_tab <- aictab(bird_mods, modnames = names(bird_mods))
+tab_df   <- as.data.frame(bird_tab)
+top1 <- tab_df$Modnames[1]; top2 <- tab_df$Modnames[2]
+w1 <- tab_df$AICcWt[1];     w2 <- tab_df$AICcWt[2]
+d2 <- tab_df$Delta_AICc[2]
+d_full <- tab_df$Delta_AICc[tab_df$Modnames == "full"]
+r2 <- sapply(bird_mods, function(m) summary(m)$r.squared)
+
+ll  <- sapply(bird_mods, function(m) as.numeric(logLik(m)))
+k   <- sapply(bird_mods, function(m) attr(logLik(m), "df"))
+n   <- nrow(bird_df)
+
+ag  <- bird_mods$area_grazing
+agh <- bird_mods$area_grazing_history
+ll_gain   <- ll["area_grazing_history"] - ll["area_grazing"]
+year_ci   <- confint(agh)["year_isolated", ]
+year_lrt  <- anova(ag, agh)
+year_lrt_p <- year_lrt$`Pr(>F)`[2]
+
+step_model <- step(bird_mods$full, trace = 0)
+
+options(na.action = "na.fail")
+bird_dredge <- dredge(bird_mods$full)
+options(na.action = "na.omit")
+
+bird_avg <- model.avg(bird_mods, subset = delta < 4)
+avg_coef <- summary(bird_avg)$coefmat.full
+```
+
+## Where We Left Off
+
+:::::: columns
+::: {.column width="55%"}
+Last session: **GLMs**. Pick the distribution from the response, then
+fit and check.
+
+You have already met AIC twice:
+
+- **Week 7**: ΔAIC between two Loyn bird models
+- **GLM**: Poisson vs. negative binomial, and the spider homework
+
+Today makes it **formal**: how to choose among many plausible models
+without fooling yourself.
+:::
+
+::: {.column width="45%"}
+::: callout-note
+**✅ Today's plan**
+
+1. Why stepwise *p*-value selection misleads
+2. Likelihood, AIC and AICc
+3. ΔAIC and Akaike weights
+4. The workflow on the Loyn birds
+5. The traps, and how to report it
+:::
+:::
+::::::
+
+## Part 1 · Too Many Models {.divider}
+
+## Six Predictors, `r 2^6` Models
+
+:::::: columns
+::: {.column width="55%"}
+Loyn (1987): bird abundance in **`r n` forest patches** in Victoria, with
+six candidate predictors.
+
+::: compact-table
+| Predictor | Hypothesis it stands for |
+|---|---|
+| `log_area` | bigger patches hold more birds |
+| `log_dist`, `log_dist_larger` | isolated patches get fewer colonists |
+| `grazing` | grazing degrades the understorey |
+| `year_isolated` | older isolation, more local extinction |
+| `altitude_m` | habitat changes with altitude |
+:::
+:::
+
+::: {.column width="45%"}
+Every predictor can be **in** or **out**: 2⁶ = **`r 2^6`** possible
+models, before any interactions.
+
+::: callout-important
+**The real question**
+
+Not "which predictors are significant?" but **which explanation do
+the data support best, and by how much?**
+:::
+:::
+::::::
+
+## Why Not Stepwise? {.tight-code}
+
+:::::: columns
+::: {.column width="52%"}
+```{r step}
+#| echo: true
+# drop terms one at a time until AIC stops improving
+step_model <- step(bird_mods$full, trace = 0)
+formula(step_model)
+```
+
+`step()` lands on area, grazing and history here. The **answer** is
+fine. The **printed *p*-values** on that model are not.
+:::
+
+::: {.column width="48%"}
+::: callout-warning
+**⚠️ What goes wrong (Whittingham et al. 2006)**
+
+- The *p*-values assume you chose the model **before** you saw the
+  data. You did not.
+- Slopes of kept terms are **biased away from zero**: a term survives
+  partly because it looked big by chance.
+- The path is **unstable**: forward and backward can disagree, and a
+  few points can change the result.
+- It returns **one** model, with no measure of how close the runners-up
+  were.
+:::
+:::
+::::::
+
+## Part 2 · Likelihood and AIC {.divider}
+
+## Likelihood in One Slide
+
+:::::: columns
+::: {.column width="52%"}
+```{r loglik}
+#| echo: false
+tibble(model  = c("null", "area", "area_grazing", "full"),
+       K      = k[model],
+       logLik = round(ll[model], 1),
+       R2     = round(r2[model], 2)) %>%
+  knitr::kable()
+```
+:::
+
+::: {.column width="48%"}
+- **Likelihood**: how probable the data are, given the model. R reports
+  its log, `logLik()`.
+- **Higher** (less negative) means a better fit.
+- Adding a predictor **never lowers it**. The full model always "wins"
+  on fit alone, just as it always has the highest R².
+- So fit alone can't choose. We need a **price** for each parameter.
+:::
+::::::
+
+## AIC = −2 log *L* + 2*K* {.tight-code}
+
+:::::: columns
+::: {.column width="52%"}
+```{r aic-by-hand}
+#| echo: true
+m  <- bird_mods$area_grazing
+LL <- as.numeric(logLik(m))
+K  <- attr(logLik(m), "df")   # 2 slopes + intercept + sigma
+K
+
+-2 * LL + 2 * K
+AIC(m)
+```
+:::
+
+::: {.column width="48%"}
+- **−2 log *L***: lack of fit. Smaller is better.
+- **+2*K***: the price, 2 units per estimated parameter.
+- *K* counts **every** estimated parameter, including the residual σ in
+  `lm()`. A Poisson GLM has no σ.
+- **Lower AIC is better.** The number on its own means nothing; only
+  **differences** between models fitted to the same data do.
+:::
+::::::
+
+## AICc: The Small-Sample Correction
+
+:::::: columns
+::: {.column width="52%"}
+$$\text{AICc} = \text{AIC} + \frac{2K(K+1)}{n - K - 1}$$
+
+```{r aicc}
+#| echo: true
+AICc(bird_mods$full)    # K = 8, n = 56
+AIC(bird_mods$full)
+```
+:::
+
+::: {.column width="48%"}
+- With few observations per parameter, AIC still **favours models that
+  are too big**. AICc adds an extra penalty that grows with *K*/*n*.
+- Rule of thumb (Burnham & Anderson): use AICc unless *n*/*K* > 40.
+- Here *n*/*K* = `r n` / 8 = `r round(n / 8)`, so **AICc**.
+- As *n* grows, AICc → AIC. **Just use AICc**; it is never wrong to.
+:::
+::::::
+
+## ΔAIC and Akaike Weights
+
+:::::: columns
+::: {.column width="52%"}
+For each model *i* in the set:
+
+$$\Delta_i = \text{AICc}_i - \text{AICc}_{\min}$$
+
+$$w_i = \frac{e^{-\Delta_i/2}}{\sum_j e^{-\Delta_j/2}}$$
+
+::: compact-table
+| Δ | Support (Burnham & Anderson 2002) |
+|---|---|
+| 0–2 | substantial |
+| 4–7 | considerably less |
+| > 10 | essentially none |
+:::
+:::
+
+::: {.column width="48%"}
+- **Δ** puts the best model at 0 and every other model on the same
+  scale.
+- The **Akaike weight** *w* is the probability that a model is the best
+  **in this set**, given the data. The weights add to 1.
+- **Evidence ratio** *w*₁ / *w*₂: how many times better supported the
+  top model is than the second.
+- These describe the **set you wrote**. Add a model and every weight
+  changes.
+:::
+::::::
+
+## Part 3 · The Workflow on the Loyn Birds {.divider}
+
+## Step 1: Write the Candidate Set First
+
+:::::: columns
+::: {.column width="58%"}
+::: compact-table
+| Model | Formula | The idea |
+|---|---|---|
+| null | `1` | nothing explains abundance |
+| area | `log_area` | island biogeography |
+| isolation | `log_dist + log_dist_larger` | colonisation |
+| grazing | `grazing` | habitat degradation |
+| history | `year_isolated` | extinction debt |
+| area_grazing | `log_area + grazing` | size and quality |
+| area_grazing_history | `+ year_isolated` | … and time |
+| area_isolation | `log_area + log_dist + log_dist_larger` | classic island model |
+| full | all six | everything |
+:::
+:::
+
+::: {.column width="42%"}
+::: callout-important
+**Each model is a hypothesis**
+
+Write the set **from the biology, before you look at the results**.
+That is what makes this inference rather than a search.
+
+Keep it **small**. A handful of well-argued models beats 64 automatic
+ones.
+:::
+:::
+::::::
+
+## Step 2: Fit Them All on the Same Rows {.tight-code}
+
+:::::: columns
+::: {.column width="55%"}
+``` r
+bird_mods <- list(
+  null      = lm(abundance ~ 1, data = bird_df),
+  area      = lm(abundance ~ log_area, data = bird_df),
+  isolation = lm(abundance ~ log_dist + log_dist_larger,
+                 data = bird_df),
+  grazing   = lm(abundance ~ grazing, data = bird_df),
+  # ... and the other five
+  full      = lm(abundance ~ log_area + log_dist +
+                   log_dist_larger + year_isolated +
+                   grazing + altitude_m, data = bird_df))
+
+sapply(bird_mods, nobs)   # every model must say 56
+```
+:::
+
+::: {.column width="45%"}
+- A **named list** keeps the models together and labels the table.
+- `nobs()` checks the rows. If one predictor has an NA, `lm()` silently
+  drops that row, and AIC is then comparing **different data**.
+- **Same response** in every model: `abundance`, never `log(abundance)`
+  in some and not others.
+:::
+::::::
+
+## Step 3: The AICc Table {.tight-code}
+
+```{r aictab}
+#| echo: true
+library(AICcmodavg)
+aictab(bird_mods, modnames = names(bird_mods))
+```
+
+## Reading the Table
+
+:::::: columns
+::: {.column width="55%"}
+- **`r top1`** is best (*w* = `r round(w1, 2)`), but **`r top2`** is only
+  Δ = `r round(d2, 2)` behind (*w* = `r round(w2, 2)`). Evidence ratio
+  `r round(w1 / w2, 1)`: barely a preference.
+- Together they hold `r round(100 * (w1 + w2))`% of the weight. Area and
+  grazing are in **both**.
+- The **full** model has the highest R² (`r round(r2["full"], 2)`) and
+  sits Δ = `r round(d_full, 1)` back: three extra terms that do not pay
+  their way.
+- **isolation** ranks below the null model: distance explains nothing
+  here.
+:::
+
+::: {.column width="45%"}
+::: callout-important
+**What you can say**
+
+"Patch area and grazing are well supported; whether time since
+isolation adds anything is unclear."
+
+That is a more honest sentence than any single model's *p*-values.
+:::
+:::
+::::::
+
+## Two Close Models: a Pretending Variable? {.tight-code}
+
+:::::: columns
+::: {.column width="52%"}
+```{r pretend}
+#| echo: true
+# log-likelihood gained by adding year_isolated
+as.numeric(logLik(agh) - logLik(ag))
+
+confint(agh)["year_isolated", ]
+```
+:::
+
+::: {.column width="48%"}
+- One extra parameter costs 2 units (a little more in AICc).
+  `year_isolated` lowered −2 log *L* by `r round(2 * ll_gain, 2)`, so
+  the bigger model edges ahead by only `r round(d2, 2)`.
+- Its 95% CI runs from `r round(year_ci[1], 3)` to
+  `r round(year_ci[2], 3)`: **it includes zero**. (The *F*-test agrees:
+  *p* = `r round(year_lrt_p, 3)`.)
+
+::: callout-warning
+**⚠️ Arnold (2010)**
+
+A model within Δ 2 of the best that differs by **one** extra parameter
+is often carrying an **uninformative** variable. Report it, but don't
+claim the effect.
+:::
+:::
+::::::
+
+## When No Model Wins: Model Averaging {.tight-code}
+
+:::::: columns
+::: {.column width="55%"}
+```{r avg}
+#| echo: true
+library(MuMIn)
+bird_avg <- model.avg(bird_mods, subset = delta < 4)
+round(summary(bird_avg)$coefmat.full[, 1:2], 3)
+```
+:::
+
+::: {.column width="45%"}
+- Averages each slope over the supported models, **weighted** by *w*.
+- A term **absent** from a model counts as 0 there, so weakly
+  supported terms **shrink**: `year_isolated` falls from
+  `r round(coef(agh)["year_isolated"], 3)` to
+  `r round(avg_coef["year_isolated", 1], 3)`.
+- Use it for **prediction** or when the top models are close. For a
+  single clear winner, report that model.
+:::
+::::::
+
+## Step 4: Check the Top Model
+
+:::::: columns
+::: {.column width="55%"}
+```{r top-check}
+#| echo: true
+#| fig-width: 5
+#| fig-height: 2.6
+check_model(bird_mods[[top1]],
+            check = c("qq", "homogeneity"))
+```
+:::
+
+::: {.column width="45%"}
+::: callout-important
+**AIC ranks; it does not validate**
+
+AIC picks the **best of the set**, even if every model in the set is
+bad. The top model still has to pass the same assumption checks as
+any other: residual normality, equal variance, influential points.
+:::
+:::
+::::::
+
+## Part 4 · Traps {.divider}
+
+## Same Rows, Same Response, Same Data
+
+:::::: columns
+::: {.column width="55%"}
+**You can compare by AIC**
+
+- Models with different predictors, **nested or not**
+- Different distributions for the **same** response: Poisson vs.
+  negative binomial (week 11)
+- Fixed vs. mixed versions, if fitted by ML rather than REML
+
+**You cannot**
+
+- Models fitted to **different rows** (watch the NAs)
+- `y` against `log(y)`: different responses, different likelihoods
+- AIC values from **different software** without checking the constant
+:::
+
+::: {.column width="45%"}
+::: callout-tip
+**🖐 Mixed models**
+
+`lmer()` fits by REML by default. To compare models that differ in
+their **fixed** effects, refit with `REML = FALSE`. `anova()` on two
+`lmer` fits does that for you.
+:::
+:::
+::::::
+
+## Dredging: Every Model at Once {.tight-code}
+
+:::::: columns
+::: {.column width="55%"}
+```{r dredge}
+#| echo: true
+options(na.action = "na.fail")   # dredge insists
+bird_dredge <- dredge(bird_mods$full)
+nrow(bird_dredge)
+round(head(bird_dredge$weight, 5), 2)
+```
+:::
+
+::: {.column width="45%"}
+- `dredge()` fits all `r nrow(bird_dredge)` models. The top five are
+  **five different models** within Δ
+  `r round(bird_dredge$delta[5], 1)`, and the best holds only
+  `r round(100 * bird_dredge$weight[1])`% of the weight.
+
+::: callout-warning
+**⚠️ A search is not a test**
+
+With 64 models, some fit well **by chance**. A dredged top model is a
+**hypothesis for the next study**, not a result. If you dredge, say so.
+:::
+:::
+::::::
+
+## AIC or a Likelihood-Ratio Test?
+
+:::::: columns
+::: {.column width="58%"}
+::: compact-table
+|  | Likelihood-ratio / *F*-test | AIC |
+|---|---|---|
+| Models | **nested** only | any set |
+| Question | is the extra term ≠ 0? | which model is best supported? |
+| Output | a *p*-value | Δ and weights |
+| Null hypothesis | yes | none |
+:::
+
+- **Don't mix them**: choosing by AIC and then quoting *p*-values for
+  the chosen terms double-dips. Report coefficients with **CIs**.
+- **BIC** swaps 2*K* for *K* log(*n*): a heavier price, so it prefers
+  smaller models.
+:::
+
+::: {.column width="42%"}
+::: callout-note
+**📖 Which to use?**
+
+**A designed experiment** with one planned comparison: test it.
+
+**Observational data** with several competing explanations: write the
+candidate set and use AICc.
+:::
+:::
+::::::
+
+## Reporting a Model Selection
+
+:::::: columns
+::: {.column width="55%"}
+> We compared `r length(bird_mods)` *a priori* linear models of bird
+> abundance in `r n` forest patches using AICc. Two models shared the
+> support: patch area + grazing + years since isolation
+> (*w* = `r round(w1, 2)`) and patch area + grazing
+> (*w* = `r round(w2, 2)`, Δ = `r round(d2, 2)`). Abundance rose with log patch area and fell with grazing in both
+> models; the effect of years since isolation was weak (95% CI
+> `r round(year_ci[1], 3)` to `r round(year_ci[2], 3)`).
+:::
+
+::: {.column width="45%"}
+**Always report**
+
+- How the candidate set was built, and **how many** models
+- A table: *K*, log *L*, AICc, Δ, *w* for each model
+- The top model's coefficients with **CIs**
+- The assumption checks of the top model
+- Whether you **dredged**
+:::
+::::::
+
+## Summary
+
+:::::: columns
+::: {.column width="50%"}
+### What we did
+
+- Showed why stepwise *p*-values are not earned
+- Built AIC from the likelihood and a price per parameter, and AICc for
+  small samples
+- Wrote a candidate set from biology and read Δ and weights
+- Spotted a pretending variable and averaged across close models
+- Checked the top model, and named the traps
+:::
+
+::: {.column width="50%"}
+### What to carry forward
+
+- **Write the models before you fit them.**
+- **Lower AICc is better**; only differences matter.
+- **Δ < 2 is a tie.** Look at what the tied models share.
+- **AIC ranks; it does not validate.**
+- **Next week**: mixed models. Compare their fixed effects with
+  `REML = FALSE`.
+:::
+::::::
+
+## Readings
+
+- **Burnham, K. P., & Anderson, D. R.** (2002). *Model Selection and Multimodel Inference*, 2nd ed. Springer. Ch. 2 is the standard reference.
+- **Johnson, J. B., & Omland, K. S.** (2004). Model selection in ecology and evolution. *Trends in Ecology & Evolution, 19*, 101–108.
+- **Whittingham, M. J., et al.** (2006). Why do we still use stepwise modelling in ecology and behaviour? *Journal of Animal Ecology, 75*, 1182–1189.
+- **Arnold, T. W.** (2010). Uninformative parameters and model selection using Akaike's Information Criterion. *Journal of Wildlife Management, 74*, 1175–1178.
+- **Quinn & Keough**, Ch. 6: model selection in multiple regression.
+
+### Data source
+
+- **Loyn birds**: Loyn, R. H. (1987). Effects of patch area and habitat on bird abundances, species numbers and tree health in fragmented Victorian forests. In *Nature Conservation: The Role of Remnants of Native Vegetation*. Surrey Beatty & Sons. As distributed with Quinn & Keough.

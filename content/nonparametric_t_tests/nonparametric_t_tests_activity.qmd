@@ -1,0 +1,557 @@
+---
+order: 7
+week: 4
+title: "Activity: Non-Parametric T-Tests"
+subtitle: "Rank-based tests"
+description: "Hands-on activity: effect size and rank-based tests on our own pine needle data, where the assumptions hold and the tests cost power, then assumption checking, transformations, Welch's t-test, Mann-Whitney, and permutation tests on the lake trout dataset."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 07: Non-Parametric T-Tests
+
+### Today's Objectives
+
+1.  Check the **assumptions** of a t-test (**Shapiro-Wilk**, **Levene**) on data you trust
+2.  Compute and read **Cohen's d**, and see why it belongs next to a p-value
+3.  Run the **rank-based tests** (Mann-Whitney, signed-rank), and see what they **cost** when the assumptions hold
+4.  Check assumptions with plots and tests on data where they really **fail** (lake trout)
+5.  Apply a **log transformation** and back-transform to a **geometric mean**
+6.  Run **Student, log, Welch, Mann-Whitney and permutation** tests side by side
+7.  Say which test a dataset **deserves**, and why
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/07_nonparametric_t_tests.R){.btn .btn-primary download="07_nonparametric_t_tests.R"} [📥 Tools script (.R)](themes_functions/r_themes_and_functions.R){.btn .btn-primary download="r_themes_and_functions.R"} [📥 Pine needle data](data/pine_data.csv){.btn .btn-primary download="pine_data.csv"} [📥 Lake trout data](data/lake_trout.csv){.btn .btn-primary download="lake_trout.csv"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/07_nonparametric_t_tests.R`, the tools script in `themes_functions/`, and both `.csv` files in your `data/` folder.
+-   Install anything you are missing first: `install.packages(c("perm", "effectsize", "car", "patchwork"))`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using today's data.
+-   **Written for you:** Section 1 (the pine data), Section 5 (the lake trout plots), Section 8 (back-transforming) and Section 10 (the comparison table and plot). Run them and read them.
+-   The **Q** prompts are **things to think about**, not homework. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Our pine needles | 1–3 | 30 |
+| 2 · Lake trout: do the assumptions fail? | 4–6 | 25 |
+| 3 · Transform | 7–8 | 20 |
+| 4 · Run and compare the tests | 9–10 | 30 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today. The goal is to **read** them.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Last week you ran a paired t-test on our four trees and got **p = 0.072**. Today asks the question behind it: *which test does this data deserve?* We answer it on two datasets.
+
+| Dataset | Assumptions | What the rank tests do |
+|-------------------|------------------|-----------------------------------|
+| Our **pine needles** (Sections 1–3) | hold | cost power for nothing |
+| **Lake trout** (Sections 4–10) | fail badly | are exactly the right tool |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Our pine needles *(after lecture Part 1)*
+
+# Section 1 · Pine needles: the data
+
+*Written for you in the skeleton — run it and read it.*
+
+::: callout-important
+## Column names in `pine_data.csv`
+
+The file holds the **same six columns, with exactly these names**. Type them exactly as written. R is case-sensitive, and `Needle_Length` or `needle_length` will not work:
+
+| Column             | What it is                                    |
+|--------------------|-----------------------------------------------|
+| `source_file`      | the raw team file the row came from           |
+| `team`             | field team — one team = **one tree**          |
+| `replicate`        | needle number within a tree side (1-8)        |
+| `side`             | sun exposure — `"shady"` or `"sunny"`         |
+| `needle_length_mm` | needle length, millimetres                    |
+| `needle_width_mm`  | needle width, millimetres                     |
+
+After you read the file in, click `pine_df` in the **Variables** pane in Positron and check the names against this table.
+:::
+
+``` r
+# ---- Libraries -------------------------------------------
+library(tidyverse)
+library(janitor)     # round_half_up(), used inside summary_stats()
+library(car)         # leveneTest()
+library(patchwork)   # combining plots
+library(perm)        # permTS()
+library(effectsize)  # cohens_d()
+
+source("themes_functions/r_themes_and_functions.R")
+```
+
+``` r
+# ---- 1 Pine needles: the data ----------------------------
+# our own needles, summarised per tree
+pine_df <- read_csv("data/pine_data.csv")
+
+# same two-stage summary as the t-test lecture
+p_df <- pine_df %>%
+  group_by(team, side) %>%
+  summarise(needle_length_mm = mean(needle_length_mm, na.rm = TRUE),
+            .groups = "drop")
+
+p_wide_df <- p_df %>%
+  pivot_wider(names_from = side, values_from = needle_length_mm)
+
+p_wide_df
+```
+
+# Section 2 · Assumptions and effect size
+
+**▶ Type this yourself:**
+
+Before we reach for anything non-parametric, we check whether we actually *need* it, on the data you collected yourselves. Then a short look at **Cohen's d**, so you have *seen* effect size before the power lecture. It is the difference between groups in standard deviations, so it has no units. For a paired design, *d* is the mean of the paired differences divided by their standard deviation.
+
+``` r
+# ---- 2 Assumptions and effect size ----------------------
+# normality, one side at a time: all 32 needles per side
+shapiro.test(pine_df$needle_length_mm[pine_df$side == "sunny"])
+shapiro.test(pine_df$needle_length_mm[pine_df$side == "shady"])
+
+# equal variance
+leveneTest(needle_length_mm ~ factor(side), data = pine_df)
+
+# Cohen's d for the paired design, by hand
+diffs <- p_wide_df$shady - p_wide_df$sunny
+mean(diffs) / sd(diffs)
+
+# and with a confidence interval
+cohens_d(p_wide_df$shady, p_wide_df$sunny, paired = TRUE)
+
+# t = d * sqrt(n): our paired t statistic over the square root of n
+2.7227 / sqrt(4)
+```
+
+✏️ **Q1:** Record the three p-values (Shapiro-Wilk sunny, Shapiro-Wilk shady, Levene) and remember which way they point: **H₀ is that the assumption holds.**
+
+✏️ **Q2:** Based on those three numbers, is there any assumption of last week's paired t-test that you can reject? So, do these data *need* a non-parametric test?
+
+✏️ **Q3:** Write the value of *d* and its confidence interval, and say in one plain sentence what it means: the shady side averaged how many standard deviations above or below the sunny side?
+
+✏️ **Q4:** Compare `2.7227 / sqrt(4)` to your *d*. They are the same, because **t = d × √n**. If a p-value depends on **both** the size of the effect **and** how many samples you took, why is reporting *d* alongside *p* more informative than *p* alone?
+
+::: callout-important
+**⚠️ The sentence worth remembering**
+
+"No significant difference" sounds like *we found nothing*. Our four trees gave a **large** effect (d = −1.36) that we simply could not pin down (the CI runs from −2.74 to 0.10). Those are very different messages, and only the second one is honest.
+:::
+
+# Section 3 · The rank tests, and the floor
+
+**▶ Type this yourself:**
+
+Run the rank tests even though the assumptions held. The point is to find out what that choice would have cost you.
+
+``` r
+# ---- 3 The rank tests and the floor ---------------------
+# unpaired: Mann-Whitney U
+wilcox.test(needle_length_mm ~ side, data = p_df)
+
+# paired: Wilcoxon signed-rank
+wilcox.test(p_wide_df$shady, p_wide_df$sunny, paired = TRUE)
+
+# the floor: smallest two-sided p a signed-rank test can give with 4 pairs
+2 / 2^4
+```
+
+✏️ **Q5:** Fill in the comparison. Unpaired: parametric p = 0.425, non-parametric p = ____. Paired: parametric p = 0.072, non-parametric p = ____. Did the two approaches lead to the same *conclusion*? The same *p-value*?
+
+✏️ **Q6:** Look at the signed-rank statistic, `V`. What value did you get, and what does it say about how consistent the four trees were?
+
+✏️ **Q7:** Compare `2 / 2^4` to your signed-rank p-value. What does that say about whether the test *could* have found our effect significant, even in principle? Which test would you report for the pine data, and why?
+
+::: callout-tip
+**🚀 If you finish early:** How many pairs would you need before a signed-rank test could possibly reach p < 0.05? Try `2 / 2^5`, `2 / 2^6`, and so on until you find it.
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — Lake trout: do the assumptions fail? *(after lecture Part 2)*
+
+# Section 4 · Lake trout and NE 12
+
+**▶ Type this yourself:**
+
+Part 1 showed what non-parametric tests **cost**. It could not show what they **buy**, because nothing about the pine data was broken. The lake trout data is a genuine mess: six lakes, wildly unequal sample sizes, and mass distributions that fail every check we just ran. Everything from here on uses `mass_g`.
+
+We start with lake NE 12 alone, as a single-sample question: does the mean mass of lake trout in NE 12 differ from **500 g**? Then we compare NE 12 to Island Lake.
+
+``` r
+# ---- 4 Lake trout and NE 12 -----------------------------
+lt_df <- read_csv("data/lake_trout.csv")
+
+# the mode of mass by lake (R has no built-in mode() for this)
+lt_df %>%
+  filter(!is.na(mass_g)) %>%
+  group_by(lake, mass_g) %>%
+  summarise(count = n(), .groups = "drop_last") %>%
+  arrange(desc(count)) %>%
+  slice(1) %>%
+  select(-count) %>%
+  rename(mode_mass = mass_g)
+
+# just NE 12, and the two-lake data frame used from Section 6 on
+ne12_df <- lt_df %>%
+  filter(lake == "NE 12") %>%
+  filter(!is.na(mass_g))
+
+in_df <- lt_df %>%
+  filter(lake %in% c("NE 12", "Island Lake")) %>%
+  filter(!is.na(mass_g))
+
+# the formal normality test (really you test residuals; here the raw values)
+shapiro_test <- shapiro.test(ne12_df$mass_g)
+shapiro_test
+```
+
+✏️ **Q8:** Write out the hypotheses: H0: mu = ___ (the mean mass of lake trout in NE 12 is ___ g); H1: mu ≠ ___.
+
+✏️ **Q9:** How many lakes are in this dataset?
+
+::: callout-tip
+**🚀 If you finish early:** Compute `n`, `mean`, `sd` and `se` for `mass_g` across *all* lakes at once: `lt_df %>% group_by(lake) %>% reframe(summary_stats(mass_g))`.
+:::
+
+# Section 5 · Look at the lake trout
+
+*Written for you in the skeleton — run it and read it.*
+
+Methods to check normality are visual (histogram, dotplot, boxplot, QQ plot) and statistical (Shapiro-Wilk). Here are the four plots of NE 12 together, then both lakes by group. In a QQ plot, points that follow the line indicate normal data; deviations suggest non-normality.
+
+``` r
+# ---- 5 Look at the lake trout ----------------------------
+# four plots of NE 12, then both lakes
+ne12_histo_plot <- ggplot(ne12_df, aes(x = mass_g)) +
+  geom_histogram(binwidth = 200) +
+  labs(x = "mass (g)", y = "Frequency")
+
+ne12_dot_plot <- ggplot(ne12_df, aes(x = mass_g, y = "")) +
+  geom_dotplot(binwidth = 60, stackdir = "center",
+               fill = "darkblue", dotsize = 0.5) +
+  labs(title = "Dotplot", x = "Mass (g)", y = "")
+
+ne12_box_plot <- ggplot(ne12_df, aes(y = mass_g)) +
+  geom_boxplot(fill = "darkblue") +
+  labs(y = "Mass (g)", x = "") +
+  coord_flip()
+
+ne12_qq_plot <- ggplot(ne12_df, aes(sample = mass_g)) +
+  stat_qq(color = "darkblue") +
+  stat_qq_line() +
+  labs(title = "QQ Plot", x = "Theoretical Quantiles",
+       y = "Sample Quantiles") +
+  theme_regular(base_size = 10) +
+  theme(plot.title = element_text(hjust = 0.5))
+
+combined_stats_plot <- (ne12_histo_plot + ne12_dot_plot) /
+  (ne12_box_plot + ne12_qq_plot)
+combined_stats_plot
+
+hist_plot <- in_df %>%
+  ggplot(aes(x = mass_g, fill = lake)) +
+  geom_histogram(bins = 20, alpha = 0.7) +
+  labs(x = "Mass (g)", y = "Count") +
+  theme_regular(base_size = 10) +
+  facet_wrap(~lake, scales = "free_y")
+hist_plot
+
+qq_plot <- in_df %>%
+  ggplot(aes(sample = mass_g, color = lake)) +
+  stat_qq() +
+  stat_qq_line() +
+  labs(title = "QQ Plot for Normality Check",
+       x = "Theoretical Quantiles", y = "Sample Quantiles") +
+  theme_regular(base_size = 10) +
+  facet_wrap(~lake)
+qq_plot
+```
+
+✏️ **Q10:** Does the QQ plot agree with the Shapiro-Wilk result from Section 4? Is NE 12's mass normally distributed?
+
+::: callout-tip
+**🚀 If you finish early:** Run the same histogram, QQ plot and Shapiro-Wilk on a **different lake**, such as `Toolik` or `N 01`. Is any lake's mass close to normal?
+:::
+
+# Section 6 · Two lakes: do the assumptions hold?
+
+**▶ Type this yourself:**
+
+The formal checks, one lake at a time, then **Levene's test** for equal variances (H₀: the variances are equal; we want this **non-significant**). Note that Island Lake can look non-normal in the QQ plot but come out close to normal in Shapiro-Wilk, because it has only 10 fish.
+
+``` r
+# ---- 6 Two lakes: do the assumptions hold? --------------
+summary_by_lake <- in_df %>% group_by(lake) %>% reframe(summary_stats(mass_g))
+summary_by_lake
+
+# normality within each lake
+normality_results <- in_df %>%
+  group_by(lake) %>%
+  summarize(
+    shapiro_stat = shapiro.test(mass_g)$statistic,
+    shapiro_p_value = shapiro.test(mass_g)$p.value,
+    normal_distribution = if_else(shapiro_p_value > 0.05, "Normal", "Non-normal")
+  )
+normality_results
+
+# equal variances (H0: equal, we want this NON-significant)
+levene_result <- leveneTest(mass_g ~ factor(lake), data = in_df)
+levene_result
+```
+
+✏️ **Q11:** Based on your normality and Levene's results, do these two lakes meet the assumptions for a standard t-test?
+
+::: callout-tip
+**🚀 If you finish early:** Rerun Levene's test on a **different pair of lakes**, say `Toolik` and `N 01`, which have far more similar sample sizes. Same conclusion?
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Transform *(after lecture Part 3)*
+
+# Section 7 · Transform: log10
+
+**▶ Type this yourself:**
+
+A log₁₀ transformation often helps right-skewed data like this pass the normality assumption. Make the column, look at it, then rerun the formal tests on the transformed values.
+
+``` r
+# ---- 7 Transform: log10 ----------------------------------
+in_df <- in_df %>%
+  mutate(log_mass = log10(mass_g))
+
+ggplot(in_df, aes(x = log_mass, fill = lake)) +
+  geom_histogram(bins = 20) +
+  facet_wrap(~lake, scales = "free_y")
+
+ggplot(in_df, aes(sample = log_mass, color = lake)) +
+  stat_qq() +
+  stat_qq_line() +
+  facet_wrap(~lake)
+
+log_normality_results <- in_df %>%
+  group_by(lake) %>%
+  summarize(
+    shapiro_stat = shapiro.test(log_mass)$statistic,
+    shapiro_p_value = shapiro.test(log_mass)$p.value,
+    normal_distribution = if_else(shapiro_p_value > 0.05, "Normal", "Non-normal")
+  )
+log_normality_results
+
+levene_log_result <- leveneTest(log_mass ~ factor(lake), data = in_df)
+levene_log_result
+```
+
+✏️ **Q12:** Did the log transformation fix normality, equal variance, both, or neither?
+
+::: callout-tip
+**🚀 If you finish early:** Try a square-root transformation (`sqrt(mass_g)`) instead of log₁₀. Rerun the histogram and Shapiro-Wilk. Does it do better or worse than the log?
+:::
+
+# Section 8 · Back-transform to the geometric mean
+
+*Written for you in the skeleton — run it and read it.*
+
+::: callout-note
+**When analysing log-transformed data:**
+
+1.  The mean of log-transformed data, back-transformed, gives the *geometric mean* (not the arithmetic mean).
+2.  The back-transformed confidence intervals are for the geometric mean, and must be calculated carefully.
+3.  Report results like: "The geometric mean mass of lake trout in NE 12 was X g (95% CI: Y–Z)."
+4.  You can't just take `10^SE` to get the standard error. Back-transform `mean - se` and `mean + se` separately.
+:::
+
+``` r
+# ---- 8 Back-transform to the geometric mean --------------
+# back-transform mean +/- SE separately
+back_transformed <- in_df %>%
+  group_by(lake) %>%
+  summarise(
+    n = n(),
+    mean_log = mean(log_mass),
+    sd_log = sd(log_mass),
+    se_log = sd_log / sqrt(n),
+    geometric_mean = 10^mean_log,
+    lower_se = 10^(mean_log - se_log),
+    upper_se = 10^(mean_log + se_log),
+    arithmetic_mean = mean(mass_g)
+  )
+
+back_transformed %>%
+  select(lake, mean_log, geometric_mean, arithmetic_mean)
+
+# note the error bars are not symmetrical
+geo_mean_plot <- back_transformed %>%
+  ggplot(aes(x = lake, y = geometric_mean, fill = lake)) +
+  geom_bar(stat = "identity", width = 0.5, alpha = 0.7) +
+  geom_errorbar(aes(ymin = lower_se, ymax = upper_se),
+                width = 0.2, linewidth = 1) +
+  labs(title = "Geometric Mean Lake Trout Mass with Standard Error",
+       subtitle = "Back-transformed from log10 scale",
+       x = "Lake", y = "Geometric Mean Mass (g)") +
+  theme_regular(base_size = 10) +
+  theme(legend.position = "none")
+geo_mean_plot
+```
+
+✏️ **Q13:** The error bars on the geometric-mean plot are not symmetrical. Why not? And why is the geometric mean for each lake smaller than its arithmetic mean?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 4 — Run and compare the tests *(after lecture Part 4)*
+
+# Section 9 · Four tests, and a permutation test
+
+**▶ Type this yourself:**
+
+Even if the transformation does not fully fix things, run the full set so we can compare them side by side. Welch's t-test is preferred when variances are unequal (per Levene), sample sizes differ, or you just want a more robust default. Mann-Whitney is preferred when the data are not normal even after transformation, or outliers might distort a t-test: it compares ranks, not raw values. A permutation test makes minimal distributional assumptions and suits small samples, so we balance the sample sizes first.
+
+``` r
+# ---- 9 Four tests, and a permutation test ---------------
+t_test_result <- t.test(mass_g ~ lake, data = in_df,
+                        var.equal = TRUE, alternative = "two.sided")
+t_test_result
+
+log_t_test_result <- t.test(log_mass ~ lake, data = in_df,
+                            var.equal = TRUE, alternative = "two.sided")
+log_t_test_result
+
+welch_test_result <- t.test(mass_g ~ lake, data = in_df,
+                            var.equal = FALSE, alternative = "two.sided")
+welch_test_result
+
+wilcox_test_result <- wilcox.test(mass_g ~ lake, data = in_df,
+                                  alternative = "two.sided")
+wilcox_test_result
+
+# permutation test: balance the sample sizes first
+set.seed(123)
+island_size <- sum(in_df$lake == "Island Lake")
+
+balanced_df <- bind_rows(
+  in_df %>% filter(lake == "NE 12") %>% slice_sample(n = island_size),
+  in_df %>% filter(lake == "Island Lake")
+)
+
+perm_test_result <- permTS(mass_g ~ lake, data = balanced_df,
+                           alternative = "two.sided", method = "exact.mc",
+                           control = permControl(nmc = 10000))
+perm_test_result
+```
+
+✏️ **Q14:** Which of these tests would you choose for NE 12 vs. Island Lake, given what you found in Sections 6 and 7? Why?
+
+::: callout-tip
+**🚀 If you finish early:** Rerun the permutation test with `nmc = 1000` instead of `10000`. Does the p-value change meaningfully? What is the trade-off of fewer Monte Carlo replications?
+:::
+
+# Section 10 · Compare all the results
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- 10 Compare all the results --------------------------
+# one table and one plot
+test_results <- data.frame(
+  Test = c("Standard t-test",
+           "Log-transformed t-test",
+           "Welch's t-test",
+           "Mann-Whitney Wilcoxon test",
+           "Permutation test"),
+  Statistic = c(paste("t =", round(t_test_result$statistic, 2)),
+                paste("t =", round(log_t_test_result$statistic, 2)),
+                paste("t =", round(welch_test_result$statistic, 2)),
+                paste("W =", wilcox_test_result$statistic),
+                "(resampling)"),
+  p_value = c(t_test_result$p.value,
+              log_t_test_result$p.value,
+              welch_test_result$p.value,
+              wilcox_test_result$p.value,
+              perm_test_result$p.value)
+) %>%
+  mutate(Significant = p_value < 0.05)
+test_results
+
+combined_plot <- in_df %>%
+  ggplot(aes(x = lake, y = mass_g, fill = lake)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  geom_jitter(width = 0.2, alpha = 0.5, size = 2) +
+  labs(x = "Lake", y = "Mass (g)") +
+  theme_regular(base_size = 10) +
+  theme(legend.position = "none")
+combined_plot
+```
+
+✏️ **Q15:** Do all the tests agree on whether the difference is significant? If any disagreed, what would that tell you about how sensitive the conclusion is to test choice?
+
+✏️ **Q16:** Write the standard t-test and Mann-Whitney reporting sentences using your own numbers. For example: "Lake trout mass differed significantly between NE 12 (Mdn = [median]) and Island Lake (Mdn = [median]), W = [W], p = [p]." For the log t-test, report **geometric means** with 95% CIs.
+
+::: callout-note
+**When to use each test**
+
+-   **Standard t-test:** data normally distributed with equal variances
+-   **Log-transformed t-test:** raw data skewed but the log achieves normality
+-   **Welch's t-test:** variances unequal
+-   **Mann-Whitney Wilcoxon:** data not normal and cannot be transformed to normality
+-   **Permutation test:** sample sizes small, or assumptions cannot be met
+:::
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Test normality with histograms, QQ plots, and the Shapiro-Wilk test
+- [ ] Explain what Cohen's d measures, and why it belongs next to a p-value
+- [ ] Test equal variance with Levene's test
+- [ ] Apply and evaluate a log transformation, including back-transforming to a geometric mean
+- [ ] Run and interpret a standard t-test, Welch's t-test, Mann-Whitney Wilcoxon test, and permutation test
+- [ ] Compare results across test types and explain when to reach for each one
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** Non-parametric is not a safe default; it is a response to a specific problem. On the pine needles the assumptions held and the rank tests cost power for nothing. On the lake trout they failed badly, and the same tests were exactly the right tool. Agreement across methods strengthens your conclusion.
+
+------------------------------------------------------------------------
+
+# Homework
+
+**[Homework 2 — Comparing Two Groups](../../homeworks/two_groups_homework/two_groups_homework.qmd)**
+
+Covers Describing Your Data, T-Tests and today. **Mice from Sidney Island and the Vancouver mainland**, testing the island rule: summary statistics, a one-sample and a two-sample t-test, the assumption checks that choose between Student and Welch, and a Wilcoxon test as a check. There is one missing value and a mainland group pooled across two years.
+
+**Data:** [`mice_weights.csv`](../../homeworks/two_groups_homework/data/mice_weights.csv), a course dataset. Ten questions, answered on the Word answer sheet linked from the homework page.
+
+Start a new script for it.

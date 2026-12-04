@@ -1,0 +1,458 @@
+---
+order: 20
+week: 14
+title: "Activity: PCA 2 · PCA in vegan"
+subtitle: "Do four fens grow different cobra lilies?"
+description: "Hands-on activity: a full PCA of ten cobra lily (Darlingtonia) traits, then the real question, whether the four sites differ. Check the correlations with ggpairs() and KMO, run prcomp() scaled and unscaled, choose how many components to keep, run the same PCA in vegan, read the axes, then test the sites with a MANOVA on PC1 and PC2, pairwise multivariate F tests with letters, RDA and PERMANOVA, and plot the site means ± SE in 2-D."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 20: PCA 2 · PCA in vegan
+
+### Today's Objectives
+
+1.  Check that a dataset is worth a PCA: correlations with `ggpairs()`, and KMO
+2.  Run the PCA with `center = TRUE, scale. = TRUE`, and see what leaving out `scale.` does
+3.  Decide **how many** components to keep, using five rules that disagree
+4.  Run the same PCA in **vegan**, and read the axes, with the **sign resolved**
+5.  Answer the real question, **do the four fens grow different plants?**, with **one** test in 2-D (MANOVA) instead of one ANOVA per axis
+6.  Find **which** sites differ with pairwise *F* tests in 2-D, and turn them into letters
+7.  Test all ten traits at once with **RDA** and **PERMANOVA**
+8.  Show the answer as site **means ± SE in 2-D**
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/20_pca_2_vegan.R){.btn .btn-primary download="20_pca_2_vegan.R"} [📥 Cobra lily data](data/darlingtonia.csv){.btn .btn-primary download="darlingtonia.csv"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/20_pca_2_vegan.R`. You already have `darlingtonia.csv` in your `data/` folder from last week.
+-   Install anything you are missing **before class**:
+
+``` r
+install.packages(c("factoextra", "psych", "GGally", "emmeans",
+                   "multcompView", "remotes"))
+
+# pairwiseAdonis is not on CRAN: install it from GitHub, once
+remotes::install_github("pmartinezarbizu/pairwiseAdonis/pairwiseAdonis")
+```
+
+**After class:** the same analysis as one complete, commented script, for your notes and the homework.
+
+[📥 Complete RDA, PERMANOVA & MANOVA script (.R)](scripts/20_pca_2_vegan_permanova_manova.R){.btn .btn-primary download="20_pca_2_vegan_permanova_manova.R"}
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the cobra lilies.
+-   **Section 9 has no code on this page.** You run the Sections 7–8 workflow again, on a different pair of axes, yourself.
+-   **The long code is written for you**: the scores table, the letters, and the whole final figure. You run it and read it.
+-   The **Q** prompts are **things to think about**. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Check the data, run the PCA | 1–3 | 20 |
+| 2 · How many axes | 4 | 15 |
+| 3 · What the axes mean | 5–6 | 15 |
+| 4 · Do the sites differ in 2-D? | 7–9 | 30 |
+| 5 · All ten traits and the figure | 10–11 | 25 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today. The one exception is **Section 11, the final figure**, which is written for you and is practice for the homework figure.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Last week you looked at the spread with `skim()` and the correlations with `ggpairs()`, then ran `prcomp()` on two crab variables and on the cobra lilies. Today is **all ten traits**, done properly, and then the question a PCA alone cannot answer: **are the four fens different?**
+
+| Question | Tool today |
+|---------------------------|------------------------------------|
+| Is a PCA worth doing? | `ggpairs()`, `KMO()` |
+| How many axes? | scree, Kaiser, 80%, broken stick, parallel analysis |
+| What does each axis mean? | loadings, `fviz_contrib()` |
+| Do the sites differ in 2-D? | MANOVA on PC1 + PC2, pairwise *F* tests, letters |
+| Do they differ in all ten traits? | RDA, PERMANOVA |
+| What does it look like? | site means ± SE on PC1 and PC2 |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Check the data, run the PCA *(after lecture Parts 1–3)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(vegan)          # rda(), scores(), adonis2(), betadisper()
+library(pairwiseAdonis) # pairwise.adonis()
+library(factoextra)     # fviz_contrib(), fviz_pca_biplot()
+library(psych)          # KMO(), fa.parallel()
+library(GGally)         # ggpairs()
+library(emmeans)        # emmeans(), mvcontrast()
+library(multcompView)   # multcompLetters()
+library(janitor)        # clean_names()
+library(tidyverse)
+
+options(scipen = 999)
+
+# parallel analysis and PERMANOVA shuffle at random; this fixes your numbers
+set.seed(42)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+darlingtonia <- read_csv("data/darlingtonia.csv") %>%
+  clean_names() %>%
+  mutate(site = factor(site))
+
+# PCA can only use the numbers: drop site
+darl_numeric <- darlingtonia %>%
+  select(where(is.numeric))
+
+count(darlingtonia, site)
+```
+
+# Section 2 · Is a PCA worth doing?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 Is a PCA worth doing? -----------------------------
+ggpairs(darl_numeric)
+
+KMO(cor(darl_numeric))$MSA
+```
+
+You saw `ggpairs()` last week: scatterplots below the diagonal, correlations above. `KMO()` scores the whole correlation matrix at once: above 0.6 is acceptable, above 0.8 good.
+
+✏️ **Q1:** Which traits rise together in one big group? Which two traits correlate with each other but hardly with anything else?
+
+✏️ **Q2:** What is the KMO? Is this dataset worth a PCA?
+
+# Section 3 · Run the PCA
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 Run the PCA ---------------------------------------
+# centered and scaled: every trait gets an equal vote
+darl_pca <- prcomp(darl_numeric, center = TRUE, scale. = TRUE)
+summary(darl_pca)
+
+# the same PCA without scale. = TRUE
+darl_cov <- prcomp(darl_numeric, center = TRUE)
+summary(darl_cov)
+darl_cov$rotation[, 1]
+```
+
+The scaled PCA is a PCA on the **correlation** matrix. Leaving out `scale. = TRUE` gives a PCA on the **covariance** matrix, where each trait keeps its own units.
+
+✏️ **Q3:** In the scaled PCA, what share does PC1 carry? PC2? PC3?
+
+✏️ **Q4:** In the unscaled PCA, which trait dominates PC1, and why? Why is that the wrong PCA for these data?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — How many axes, and vegan *(after lecture Parts 4–5)*
+
+# Section 4 · How many components?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 How many components? ------------------------------
+# the same PCA in vegan: rda() with nothing after ~ is a PCA
+darl_rda <- rda(darl_numeric, scale = TRUE)
+
+# Kaiser and 80%: one table
+summary(eigenvals(darl_rda))
+
+# scree elbow and broken stick: one plot
+screeplot(darl_rda, bstick = TRUE)
+
+# parallel analysis
+fa.parallel(darl_numeric, fa = "pc", n.iter = 100)
+```
+
+-   **Kaiser**: count the components with an **Eigenvalue** above 1.
+-   **80%**: the first component whose **Cumulative Proportion** reaches 0.80.
+-   **Scree elbow**: where the bars stop falling steeply.
+-   **Broken stick**: the red line is what each component would get if the variance were split at random. Keep components while their bar beats the line, and stop at the **first** one that loses. A later bar that pokes back above the line does not count.
+-   **Parallel analysis**: the number in the message `fa.parallel()` prints.
+
+✏️ **Q5:** Fill in what each rule keeps: Kaiser \_\_\_ · 80% \_\_\_ · scree elbow \_\_\_ · broken stick \_\_\_ · parallel analysis \_\_\_.
+
+✏️ **Q6:** The rules disagree. How many would you keep, and what would you write to justify it?
+
+✏️ **Q7:** `rda()` given only the data table is a PCA (`scale = TRUE` is vegan's spelling of `scale.`). Does its Proportion Explained match the Proportion of Variance in `summary(darl_pca)`? The scaling 1 and scaling 2 biplots are in the lecture, Part 5.
+
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — What the axes mean *(after lecture Parts 6–7)*
+
+# Section 5 · Reading the axes
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 Reading the axes ----------------------------------
+round(darl_pca$rotation[, 1:3], 2)
+
+fviz_contrib(darl_pca, choice = "var", axes = 1)
+fviz_contrib(darl_pca, choice = "var", axes = 2)
+```
+
+**Loadings** have a sign; **contributions** do not. The red dashed line is 10%, what each trait would get if all ten contributed equally.
+
+::: callout-warning
+## ⚠️ Before you write a word about PC1
+
+The sign of a component is **arbitrary**: another package can flip the whole axis, and both are right. So decide what **high** means on each axis *before* you describe anything. Here `height` loads **negatively** on PC1, so a **high** PC1 score is a **small** plant.
+:::
+
+::: callout-important
+## 🔑 Two moves every body-form PCA needs (read this: you will need it)
+
+PC1 here is **size**: almost every trait loads on it with the same sign, so "big plant" and "small plant" sit at its two ends. That is what happens with almost any set of body measurements: big organisms have big everything. Two consequences:
+
+1.  **Log first.** Lengths, masses and areas grow **in proportion**: a plant 10% taller is about 10% bigger everywhere. On the raw scale 10% of a big plant is a bigger step than 10% of a small one. `log()` makes "10% bigger" the same step for everyone, and it usually tames the right skew of size data too. The cobra lily traits are only mildly skewed, so today we skip it, but for body measurements **logging is the default**, not the exception: `my_log <- log(my_traits)`.
+2.  **Ask whether size is the answer or the noise.** If PC1 is size, then two sites can differ on PC1 just because one has older or better-fed plants, even if the plants are **built** the same. If your question is about **shape** (a different form, a different species), **take size out** first: log the lengths, subtract each individual's mean log length, and run the PCA on what is left. The homework walks you through it.
+
+So when you see a PC1 where everything loads the same way, stop and ask: **is size what I care about, or is it hiding what I care about?**
+:::
+
+✏️ **Q8:** Name PC1, PC2 and PC3 in two or three words each, from the loadings and the contributions.
+
+✏️ **Q9:** On PC1, does a **high** score mean a big plant or a small one? On PC3, look at `wingsprea`: does a **low** score mean a wide or a narrow fishtail?
+
+# Section 6 · Sites on the map
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 Sites on the map ----------------------------------
+fviz_pca_biplot(darl_pca, geom.ind = "point",
+                habillage = darlingtonia$site,
+                addEllipses = TRUE, col.var = "black",
+                repel = TRUE)
+```
+
+`habillage` ("dressing" in French) colours the points by a grouping that the PCA **never saw**.
+
+✏️ **Q10:** Which site sits furthest along the size arrows, and which at the other end? Say it in plant sizes, not PC scores.
+
+✏️ **Q11:** The ellipses overlap. Can you tell from the picture alone whether the sites **differ**? What would you need?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 4 — Do the sites differ in 2-D? *(after lecture Part 8)*
+
+A site's plants are a cloud on the map, and the cloud's mean is **one point** with two coordinates. So we test the points, once, with both axes together. No ANOVA per axis.
+
+# Section 7 · MANOVA on PC1 and PC2
+
+The scores table is *written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- 7 MANOVA on PC1 and PC2 -----------------------------
+# plant scores on PC1 and PC2, from vegan, plus site
+darl_scores <- scores(darl_rda, display = "sites",
+                      choices = 1:2, scaling = 1) %>%
+  as_tibble() %>%
+  mutate(site = darlingtonia$site)
+
+darl_scores
+```
+
+**▶ Type this yourself:**
+
+``` r
+pc_manova <- manova(cbind(PC1, PC2) ~ site, data = darl_scores)
+summary(pc_manova, test = "Pillai")
+```
+
+`cbind(PC1, PC2)` glues the two axes into **one** two-column response. **Pillai's trace** runs from 0 (no difference) up to 2 here (one per axis); it is the most robust of the four MANOVA statistics when groups are unequal (HD has 12 plants).
+
+🔮 **Predict first:** from the Section 6 biplot, will the four centroids differ?
+
+✏️ **Q12:** Write the result: Pillai = \_\_\_, *F*~6,166~ = \_\_\_, *p* = \_\_\_.
+
+# Section 8 · Which sites differ? Pairwise *F* tests
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 8 Which sites differ? -------------------------------
+pc_lm  <- lm(cbind(PC1, PC2) ~ site, data = darl_scores)
+pc_emm <- emmeans(pc_lm, ~ site | rep.meas)
+
+pc_pairs <- mvcontrast(pc_emm, "pairwise",
+                       mult.name = "rep.meas", adjust = "holm")
+pc_pairs
+```
+
+Then the letters, *written for you in the skeleton — run it and read it:*
+
+``` r
+pc_letters <- pc_pairs %>%
+  as_tibble() %>%
+  mutate(contrast = str_remove_all(contrast, " ")) %>%
+  select(contrast, p.value) %>%
+  deframe() %>%
+  multcompLetters()
+
+pc_letters$Letters
+```
+
+Each row is **Hotelling's T²**: a two-sample *t*-test with a 2-D mean, using the spread pooled from the MANOVA. `F.ratio` is T² converted to an *F* on (2, 82) df, and Holm adjusts for six pairs. `multcompLetters()` does for these *p*-values what `cld()` did after an ANOVA.
+
+✏️ **Q13:** Which two sites share a letter? In plant terms, what do they have in common?
+
+# Section 9 · PC1 and PC3 *(you write this one)*
+
+No code here. DG and LEH overlap on PC1 and PC2, but PC3, the **fishtail** axis, is still unused. Repeat Sections 7 and 8 on **PC1 and PC3**:
+
+a.  make `darl_scores3` with `choices = c(1, 3)` (copy the Section 7 scores code and change one thing)
+b.  run the MANOVA on `cbind(PC1, PC3)`, with Pillai
+c.  run the pairwise *F* tests with `mvcontrast()`
+
+✏️ **Q14:** Do DG and LEH differ now? Using your answer to Q9, which of the two has the **wider** fishtail?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 5 — All ten traits at once *(after lecture Part 9)*
+
+# Section 10 · RDA and PERMANOVA
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 10 RDA and PERMANOVA --------------------------------
+# RDA: site constrains the axes
+site_rda <- rda(darl_numeric ~ site, data = darlingtonia, scale = TRUE)
+anova(site_rda, permutations = 999)
+
+# PERMANOVA on the distances between plants
+darl_dist <- vegdist(scale(darl_numeric), method = "euclidean")
+adonis2(darl_dist ~ site, data = darlingtonia, permutations = 999)
+
+# PERMANOVA's catch: do the sites differ in SPREAD?
+permutest(betadisper(darl_dist, darlingtonia$site))
+
+# which pairs differ, in all ten traits?
+pairwise.adonis(scale(darl_numeric), darlingtonia$site,
+                sim.method = "euclidean", p.adjust.m = "holm")
+```
+
+`rda()` with `~ site` regresses all ten standardized traits on site, then runs a PCA on the fitted values. PERMANOVA splits the distances between plants into between-site and within-site parts, and gets its *p* by shuffling the site labels. With Euclidean distance on standardized traits they are **the same test**. Read `p.adjusted` from `pairwise.adonis()`, not its `sig` column.
+
+✏️ **Q15:** Compare the pseudo-*F* from `anova(site_rda)` with the *F* from `adonis2()`. Why are they the same?
+
+✏️ **Q16:** In all ten traits, do DG and LEH differ? Does that agree with Section 8 or Section 9?
+
+✏️ **Q17:** What does the `betadisper()` *p*-value warn you about?
+
+# Section 11 · The final figure
+
+*Written for you in the skeleton — run it, read it, and save it.* Each site is a cross: the big dot is its mean on PC1 and PC2, the arms are ±1 SE on each axis, and the letters come from Section 8. The faint dots are the plants.
+
+``` r
+# ---- 11 The final figure ---------------------------------
+# site means and SEs on both axes, plus a label position
+# pushed out from (0, 0) so it never sits on the cross
+site_means <- darl_scores %>%
+  group_by(site) %>%
+  summarize(pc1 = mean(PC1), pc1_se = sd(PC1) / sqrt(n()),
+            pc2 = mean(PC2), pc2_se = sd(PC2) / sqrt(n())) %>%
+  mutate(letter  = pc_letters$Letters[as.character(site)],
+         angle   = atan2(pc2, pc1),
+         label_x = pc1 + 0.35 * cos(angle),
+         label_y = pc2 + 0.35 * sin(angle))
+
+ggplot(site_means, aes(pc1, pc2, colour = site)) +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  geom_point(data = darl_scores, aes(PC1, PC2), alpha = 0.35) +
+  geom_segment(aes(xend = label_x, yend = label_y)) +
+  geom_errorbar(aes(ymin = pc2 - pc2_se, ymax = pc2 + pc2_se),
+                width = 0, linewidth = 1) +
+  geom_errorbar(aes(xmin = pc1 - pc1_se, xmax = pc1 + pc1_se),
+                width = 0, linewidth = 1, orientation = "y") +
+  geom_point(aes(fill = site), shape = 21, size = 4, colour = "black") +
+  geom_label(aes(label_x, label_y,
+                 label = paste0(site, " (", letter, ")")),
+             fill = "white") +
+  labs(x = "PC1 (49.9%): high = small plants",
+       y = "PC2 (17.7%): high = slender tubes",
+       caption = "Mean ± 1 SE. Sites sharing a letter do not differ (MANOVA pairwise F, Holm).") +
+  coord_equal() +
+  theme_classic() +
+  theme(legend.position = "none")
+
+ggsave("figures/20_pca_site_means.pdf", width = 7, height = 5)
+```
+
+Make a `figures/` folder first if you do not have one. To move the labels further out, change the `0.35`.
+
+✏️ **Q18:** Which site is the odd one out, and in which **two** ways? Point to it on the figure.
+
+------------------------------------------------------------------------
+
+# Write-up — practice for the homework
+
+Not handed in. Write it in your head, or in a comment at the bottom of the script.
+
+1.  **Methods.** Three sentences: what was standardized, which matrix and function, how you chose the number of components, and how you tested the sites.
+2.  **Results.** Three or four sentences: % variance for each axis you kept, what each axis means, and how the sites differ, **in plant terms**, with the test statistics.
+
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Check the correlations with `ggpairs()` and KMO before running a PCA
+- [ ] Run `prcomp(x, center = TRUE, scale. = TRUE)`, and say what leaving out `scale.` does
+- [ ] Apply five retention rules, and defend a choice when they disagree
+- [ ] Name each axis from its contributions, with the **sign resolved**
+- [ ] Say when to **log** the traits, and when a size PC1 means you should **take size out**
+- [ ] Say why one MANOVA beats one ANOVA per axis, and run it with Pillai's trace
+- [ ] Find which groups differ with pairwise *F* tests in 2-D, and turn them into letters
+- [ ] Test all the traits at once with RDA or PERMANOVA, and check the spread with `betadisper()`
+- [ ] Plot group means ± SE in 2-D
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** a PCA draws the map. The question is whether the groups sit in **different places** on it, so test the points **once**, in 2-D or in all the dimensions, and show them as means ± SE.
+
+------------------------------------------------------------------------
+
+# Homework
+
+[**Homework 8 — Size or Shape?**](../../homeworks/pca_homework/pca_homework.qmd)
+
+Three penguin species, four measurements. You run today's workflow (PCA in vegan, MANOVA, pairwise *F* tests, PERMANOVA, the means ± SE figure) and add the two moves from the 🔑 box in Section 5: **log** the traits, then **take size out** with a shape PCA. Two of the species weigh the same; find out how they differ anyway. A **guide script** does the whole analysis on made-up data, so you can follow it line by line and swap in the real names.
+
+**Data:** [`penguins.csv`](../../homeworks/pca_homework/data/penguins.csv) — Gorman, Williams & Fraser (2014) *PLoS ONE*; the `palmerpenguins` R package.
+
+Start a new script for it. Do not add it to `20_pca_2_vegan.R`.

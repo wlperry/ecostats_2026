@@ -1,0 +1,506 @@
+---
+order: 4
+week: 3
+title: "Activity: Graphing Effectively"
+subtitle: "Boxplots, axis limits, a reusable themes file, multi-panel figures, and saving publication-ready output"
+description: "Hands-on activity: boxplots with raw points, axis labels with labs(), mapping color by group, setting axis limits with coord_cartesian(), mean ± SE plots, sourcing a reusable themes file for publication-ready figures, combining panels with patchwork, and ggsave()."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx:
+    reference-doc: ../../ms_templates/custom-reference-compact.docx
+    fig-width: 2.5
+    fig-height: 2.5
+    fig-dpi: 300
+    dpi: 300            # tell Pandoc the real render dpi so it sizes figures correctly
+---
+
+# In-class Activity 04: Graphing Effectively
+
+### Today's Objectives
+
+1.  Build a **boxplot** and overlay the **raw points** with `position_jitter()`
+2.  Write real titles, axis labels and legend titles with **`labs()`**
+3.  Set **axis limits** on purpose with `coord_cartesian()`, and say why `ylim()` is not the same thing
+4.  Map a third variable with **`color =`** inside `aes()`, and read **histograms** and **density** curves
+5.  Plot **mean ± SE** directly with `stat_summary()`, and split a plot with **`facet_wrap()`**
+6.  Apply the built-in **themes**, then `source()` a reusable **themes file**
+7.  Combine plots with **`patchwork`** (`+`, `/`, parentheses)
+8.  Save a figure at an explicit size with **`ggsave()`**
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/04_graphing_effectively.R){.btn .btn-primary download="04_graphing_effectively.R"} [📥 Download the data (.csv)](data/pine_data.csv){.btn .btn-primary download="pine_data.csv"} [📥 Download the data (.xlsx)](data/pine_data.xlsx){.btn .btn-primary download="pine_data.xlsx"} [📥 Download the themes file](scripts/r_themes_for_3_sizes.R){.btn .btn-secondary download="r_themes_for_3_sizes.R"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/04_graphing_effectively.R`, and the `.csv` in your `data/` folder.
+-   Save `r_themes_for_3_sizes.R` in your **project folder** (the folder your `.Rproj` file is in, *not* inside `scripts/`). You use it in Section 6.
+-   Install anything you are missing first: `install.packages("patchwork")`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the pine needle data, following its **Swap:** line.
+-   **Written for you:** the libraries, the data read (Section 1) and the bonus colour section (Section 9). You run them and read them.
+-   The **Q** prompts are **things to think about**, not homework. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Load the data, boxplot, points, labels | 1–2 | 20 |
+| 2 · Axis limits, colour, distributions | 3–4 | 25 |
+| 3 · Mean ± SE, facets, themes | 5–6 | 25 |
+| 4 · Combine and save | 7–8 | 25 |
+| 5 · Bonus: your own colours | 9 | 10 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+::: callout-important
+## Column names in `pine_data.csv` / `pine_data.xlsx`
+
+Both files hold the **same six columns, with exactly these names**. Type them exactly as written. R is case-sensitive, and `Needle_Length` or `needle_length` will not work:
+
+| Column             | What it is                                     |
+|--------------------|------------------------------------------------|
+| `source_file`      | the raw team file the row came from             |
+| `team`             | field team — one team = **one tree**            |
+| `replicate`        | needle number within a tree side (1-8)          |
+| `side`             | sun exposure — `"shady"` or `"sunny"`           |
+| `needle_length_mm` | needle length, millimetres                      |
+| `needle_width_mm`  | needle width, millimetres                       |
+
+Section 1 prints `names(pine_df)`. Check the names on your screen against this table before you write any other code.
+:::
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Before today you made plots with `ggplot()` one geom at a time. Today you make them **honest and publication-ready**: the raw points, real labels, axis limits you chose, uncertainty shown directly, one shared theme, several panels on a page, and a saved file at the right size. Every figure below is the same recipe: `ggplot(df, aes(...)) + geom + labs() + theme`.
+
+| Step | Tool today |
+|---------------------------|------------------------------------|
+| Show the spread and the data | `geom_boxplot()`, `position_jitter()` |
+| Say what it is | `labs()` |
+| Set the scale on purpose | `coord_cartesian()` |
+| Add a third variable, show shape | `color =`, `geom_histogram()`, `geom_density()` |
+| Show uncertainty, split by group | `stat_summary()`, `facet_wrap()` |
+| One look for every figure | built-in themes, `source()` your own |
+| Combine and export | `patchwork`, `ggsave()` |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Load the data, boxplot, points, labels *(after lecture Parts 1–2b)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(patchwork)  # + and / to combine plots
+library(tidyverse)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+pine_df <- read_csv("data/pine_data.csv")
+
+names(pine_df)
+```
+
+# Section 2 · Boxplot, raw points and labels
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 Boxplot, raw points and labels --------------------
+pine_box_plot <- ggplot(pine_df, aes(x = side, y = needle_length_mm, fill = side)) +
+  geom_boxplot(alpha = 0.6, outlier.shape = NA) +
+  labs(
+    title = "Needle Length by Side of Tree",
+    x = "Side of tree", y = "Needle length (mm)", fill = "Side"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+pine_box_plot
+
+pine_jitter_plot <- pine_box_plot +
+  geom_point(
+    position = position_jitter(width = 0.15),
+    alpha = 0.6,
+    size = 2
+  )
+
+pine_jitter_plot
+
+pine_labeled_plot <- pine_box_plot +
+  labs(
+    title    = "Needle Length by Side of Tree",
+    subtitle = "Four field teams, four trees",
+    x        = "Side of tree",
+    y        = "Needle length (mm)",
+    fill     = "Side",
+    caption  = "Data: pine_data.csv"
+  )
+
+pine_labeled_plot
+```
+
+`position_jitter()` nudges the points sideways so they do not stack on top of each other. A second `labs()` replaces the words of the first.
+
+> 📖 **Read more:** Whitlock & Schluter Ch. 2, "How to draw a good graph": show the data, not only the summary. Also [R4DS §9 — Layers](https://r4ds.hadley.nz/layers.html) and [R4DS §11.1 — Labels](https://r4ds.hadley.nz/communication.html#labels).
+
+✏️ **Q1:** In the boxplot, what does the line in the middle of each box represent? What do the box edges represent?
+
+✏️ **Q2:** Change `width = 0.15` to `width = 0.4` and rerun. What happens to the points? Which version do you prefer, and why?
+
+✏️ **Q3:** `pine_box_plot` maps `fill = side`. What happens if you write `labs(color = "Side")` instead of `labs(fill = "Side")`? Try it and explain why.
+
+::: callout-tip
+**🚀 If you finish early:** Try `geom_violin()` instead of `geom_boxplot()` underneath your jittered points.
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — Axis limits, colour, distributions *(after lecture Parts 2c–3b)*
+
+# Section 3 · Axis limits
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 Axis limits ---------------------------------------
+pine_limits_plot <- ggplot(pine_df, aes(x = side, y = needle_length_mm, fill = side)) +
+  geom_boxplot(alpha = 0.6, outlier.shape = NA) +
+  labs(
+    title = "Needle Length by Side of Tree",
+    x = "Side of tree",
+    y = "Needle length (mm)"
+  ) +
+  coord_cartesian(ylim = c(0, 25)) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+pine_limits_plot
+
+pine_scatter_plot <- ggplot(pine_df, aes(x = needle_length_mm, y = needle_width_mm,
+                                         color = side)) +
+  geom_point(alpha = 0.6, size = 2) +
+  labs(
+    title = "Needle Width vs. Length",
+    x = "Needle length (mm)",
+    y = "Needle width (mm)",
+    color = "Side"
+  ) +
+  coord_cartesian(xlim = c(5, 25), ylim = c(0.4, 1.8)) +
+  theme_minimal()
+
+pine_scatter_plot
+```
+
+`ggplot` picks the axis range from your data. That is fine while you explore, and wrong the moment a reader has to judge **how big** a difference is. Set the limits on purpose.
+
+::: callout-warning
+**⚠️ The trap: use `coord_cartesian()`, not `ylim()`**
+
+`ylim(14, 16)` and `scale_y_continuous(limits = c(14, 16))` **filter your data before the geom draws it**. Every row outside the range is dropped, and the median, quartiles, and whiskers are recomputed from what survives, behind a "removed rows" warning that is very easy to read past.
+
+`coord_cartesian()` computes the statistics on **all** the data and then zooms the view. The boxes do not move.
+
+**The rule:** `coord_cartesian()` to zoom, `filter()` when you actually mean to remove data, on purpose, in the data step, where you can see it.
+:::
+
+> 📖 **Read more:** [R4DS §11.4 — Scales](https://r4ds.hadley.nz/communication.html#scales).
+
+✏️ **Q4:** Pick y-axis limits for a boxplot of `needle_length_mm` by `side` on purpose, and say in one line why you chose them.
+
+# Section 4 · Colour and distributions
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 Colour and distributions --------------------------
+pine_team_plot <- ggplot(pine_df, aes(x = side, y = needle_length_mm, color = team)) +
+  geom_point(
+    position = position_jitter(width = 0.15),
+    size = 2.5, alpha = 0.8
+  ) +
+  labs(x = "Side of tree", y = "Needle length (mm)", color = "Field team") +
+  theme_minimal()
+
+pine_team_plot
+
+ggplot(pine_df, aes(x = needle_length_mm)) +
+  geom_histogram(binwidth = 2, fill = "darkblue", color = "white") +
+  labs(title = "Distribution of Needle Length", x = "Needle length (mm)", y = "Count") +
+  theme_minimal()
+
+ggplot(pine_df, aes(x = needle_length_mm, fill = side)) +
+  geom_density(alpha = 0.5) +
+  labs(x = "Needle length (mm)", y = "Density", fill = "Side") +
+  theme_minimal()
+```
+
+> 📖 **Read more:** [R4DS §9.1 — Aesthetic mappings](https://r4ds.hadley.nz/layers.html#aesthetic-mappings); Whitlock & Schluter Ch. 2 on frequency distributions and bin width; [R4DS §10.3 — Variation](https://r4ds.hadley.nz/EDA.html#variation).
+
+✏️ **Q5:** What is the difference between writing `color = team` inside `aes()` and writing `color = "darkblue"` outside `aes()`? Try both and describe what changes.
+
+✏️ **Q6:** Try `binwidth = 0.5` and `binwidth = 5` in the histogram. Which value tells the real story about this data, and which one hides or exaggerates it?
+
+✏️ **Q7:** Do the shady and sunny density curves overlap a lot, or are they clearly separated?
+
+::: callout-tip
+**🚀 If you finish early:** Build a faceted histogram, `geom_histogram()` + `facet_wrap(~side, ncol = 1)`, and compare it to the overlaid density plot. Which is easier to read?
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Mean ± SE, facets, themes *(after lecture Parts 4–6)*
+
+# Section 5 · Mean and SE, and facets
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 Mean and SE, and facets ---------------------------
+pine_mean_se_plot <- ggplot(pine_df, aes(x = side, y = needle_length_mm, color = side)) +
+  geom_point(
+    position = position_jitter(width = 0.15),
+    alpha = 0.3, size = 2
+  ) +
+  stat_summary(fun = mean, geom = "point", size = 4) +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.15) +
+  labs(x = "Side of tree", y = "Needle length (mm)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+pine_mean_se_plot
+
+pine_facet_plot <- pine_box_plot +
+  facet_wrap(~team)
+
+pine_facet_plot
+```
+
+> 📖 **Read more:** Whitlock & Schluter Ch. 4 (Estimating with Uncertainty) on what an error bar actually claims; Gotelli & Ellison Ch. 6 on why independence decides which rows you may average; [R4DS §9.5 — Facets](https://r4ds.hadley.nz/layers.html#facets).
+
+✏️ **Q8:** Which two `stat_summary()` calls compute the mean point and the SE error bars? Which is which?
+
+✏️ **Q9:** Looking at the four panels, does every field team show the same shady-versus-sunny pattern, or does one team look different?
+
+# Section 6 · Themes
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 Themes --------------------------------------------
+pine_jitter_plot + theme_bw()
+pine_jitter_plot + theme_classic()
+pine_jitter_plot + theme_minimal()
+
+source("r_themes_for_3_sizes.R")
+
+pine_theme_plot <- ggplot(pine_df, aes(x = side, y = needle_length_mm, fill = side)) +
+  geom_boxplot(alpha = 0.6, outlier.shape = NA) +
+  labs(
+    title = "Needle Length by Side of Tree",
+    x = "Side of tree",
+    y = "Needle length (mm)"
+  ) +
+  coord_cartesian(ylim = c(0, 25)) +
+  theme_small() +
+  theme(legend.position = "none")
+
+pine_theme_plot
+```
+
+None of the built-in themes is quite publication-ready. A themes file fixes that once, for the rest of the term. `r_themes_for_3_sizes.R` defines three theme functions, each built for a different **final printed size**:
+
+| Function | Built for | Base font |
+|-------------------|--------------------------------|-------------------|
+| `theme_small()` | \~3 × 3 in — a journal panel | 9 pt |
+| `theme_regular()` | \~7 × 7 in — a report figure | 16 pt |
+| `theme_large()` | \~16 × 16 in — a poster | 36 pt |
+
+All three give the same publication look: white background, black panel border, black axis lines and ticks, bold axis titles, no gridlines.
+
+::: callout-note
+**✅ Why `source()` instead of copy-paste**
+
+`source()` runs that file top to bottom, exactly as if you had typed it. Change a margin in the themes file once and **every** figure in **every** script picks the change up the next time you run it. Copy-pasted theme code gives you fifteen slightly different themes and no way to fix them all.
+:::
+
+::: callout-warning
+**⚠️ Watch out!**
+
+`source()` needs the path to be right. With the file in your project root and your `.Rproj` open, `"r_themes_for_3_sizes.R"` is enough. If you put it in `scripts/`, the line becomes `source("scripts/r_themes_for_3_sizes.R")`.
+:::
+
+> 📖 **Read more:** [R4DS §11.5 — Themes](https://r4ds.hadley.nz/communication.html#sec-themes).
+
+✏️ **Q10:** Which of the three built-in themes do you like best for this kind of biological comparison? Why?
+
+✏️ **Q11:** Swap `theme_small()` for `theme_regular()` and re-run. What changed?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 4 — Combine and save *(after lecture Parts 7–8)*
+
+# Section 7 · Many plots on one page
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 7 Many plots on one page ----------------------------
+pine_jitter_plot + pine_mean_se_plot      # side by side
+
+pine_jitter_plot / pine_mean_se_plot      # stacked
+
+combined_plot <- (pine_jitter_plot + pine_mean_se_plot) / pine_scatter_plot +
+  plot_annotation(tag_levels = "A")
+
+combined_plot
+```
+
+`patchwork` reuses operators you already know: `+` puts plots **side by side**, `/` puts one **over** the other. Parentheses group plots exactly like arithmetic: `(a + b) / c` puts two panels on top and one across the bottom. `plot_annotation(tag_levels = "A")` tags them **A**, **B**, **C**, the labels a figure caption refers to.
+
+✏️ **Q12:** Build your own two-panel figure from any two plots you have made today, stacked with `/` instead of side by side. Which two would you pick, and why do they belong together?
+
+# Section 8 · Save your figures
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 8 Save your figures ---------------------------------
+dir.create("figures", showWarnings = FALSE)
+
+ggsave(
+  "figures/pine_needle_boxplot.png",
+  plot   = pine_theme_plot,
+  width  = 3,
+  height = 3,
+  units  = "in",
+  dpi    = 300
+)
+
+ggsave(
+  "figures/pine_needle_combined.png",
+  plot   = combined_plot,
+  width  = 7,
+  height = 6,
+  units  = "in",
+  dpi    = 300
+)
+```
+
+A three-panel figure needs roughly three panels' worth of canvas, so size `ggsave()` for the **combined** plot, not for one panel. Check your `figures/` folder: the PNGs should be there.
+
+> 📖 **Read more:** [R4DS §11 — Communication](https://r4ds.hadley.nz/communication.html), and Whitlock & Schluter Ch. 2 on what a figure must carry to stand on its own.
+
+✏️ **Q13:** What are the four arguments (besides the filename and `plot =`) you should always set explicitly in `ggsave()`?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 5 — Bonus: your own colours *(after lecture Part 9)*
+
+# Section 9 · Choose your own colours
+
+*Written for you in the skeleton — run it and read it. Optional bonus material: everything through Section 8 covers the required skills.*
+
+``` r
+# ---- 9 Bonus: choose your own colours --------------------
+ggplot(pine_df, aes(x = side, y = needle_length_mm, color = side)) +
+  geom_point(position = position_jitter(width = 0.15), size = 2.5) +
+  stat_summary(fun = mean, geom = "point", size = 4, color = "black") +
+  scale_color_manual(
+    name   = "Side of tree",
+    labels = c(shady = "Shady side", sunny = "Sunny side"),
+    values = c(shady = "#2c7fb8", sunny = "#d95f0e")
+  ) +
+  labs(x = "Side of tree", y = "Needle length (mm)") +
+  theme_minimal()
+
+ggplot(pine_df, aes(x = side, y = needle_length_mm, fill = side)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  scale_fill_manual(
+    name   = "Side of tree",
+    labels = c(shady = "Shady side", sunny = "Sunny side"),
+    values = c(shady = "#2c7fb8", sunny = "#d95f0e")
+  ) +
+  labs(x = "Side of tree", y = "Needle length (mm)") +
+  theme_minimal()
+```
+
+> 📖 **Read more:** [R4DS §11.4 — Scales](https://r4ds.hadley.nz/communication.html#scales), including the ColorBrewer palettes.
+
+✏️ **Q14:** Pick two different hex colours of your own and substitute them into `values =`. Re-run and confirm the legend and points update.
+
+✏️ **Q15:** `pine_df$side` has two levels, `shady` and `sunny`. What do you think happens if `values =` is missing an entry for one of them? Try removing the `sunny = "#d95f0e"` entry and see what R does.
+
+✏️ **Q16:** In one sentence, when do you reach for `scale_color_manual()` versus `scale_fill_manual()`?
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Build a boxplot with raw points overlaid
+- [ ] Write real titles, axis labels, and legend titles with `labs()`
+- [ ] Map a third variable using `color =` or `fill =` inside `aes()`
+- [ ] Set axis limits on purpose with `coord_cartesian()`, and explain why `ylim()` is not the same thing
+- [ ] Plot mean ± SE directly with `stat_summary()`
+- [ ] `source()` the themes file and apply `theme_small()` / `theme_regular()` / `theme_large()`
+- [ ] Combine plots with `patchwork`: `a + b`, `a / b`, `(a + b) / c`
+- [ ] Save a figure at an explicit width, height, units, and dpi with `ggsave()`
+- [ ] Read histograms and density curves, and split a plot with `facet_wrap()`
+- [ ] *(Bonus)* Set exact colours and legend labels with `scale_color_manual()` / `scale_fill_manual()`
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** a good figure shows the **data**, says what it is, and lets the reader judge the size of an effect. Set the limits, show the points and the uncertainty, and never let a default decide for you.
+
+
+# Readings
+
+**Before next class** — chapter PDFs are posted on **Canvas**:
+
+- **Whitlock & Schluter**, *The Analysis of Biological Data* — **Ch. 2**, Displaying Data. Read "How to draw a good graph" closely: it is the standard every figure you hand in this term is held to
+- **Gotelli & Ellison**, *A Primer of Ecological Statistics* — **Ch. 3**, Summary Statistics, for the distributions behind the boxplots and histograms
+
+**If you want more:**
+
+- Whitlock & Schluter, Ch. 4 — Estimating with Uncertainty, on what an error bar actually claims (Section 5)
+
+W&S tells you *which* graph is honest; R4DS tells you *how* to draw it. You need both.
+
+**R for Data Science (2nd ed.)** — free online at [r4ds.hadley.nz](https://r4ds.hadley.nz/):
+
+| Chapter | Covers | Activity section |
+|---------|--------|----------------|
+| [§1 — Data visualization](https://r4ds.hadley.nz/data-visualize.html) | the three pieces of every `ggplot` | Sections 1-2 |
+| [§9 — Layers](https://r4ds.hadley.nz/layers.html) | geoms, `aes()`, jitter, facets | Sections 2, 4-5 |
+| [§10 — Exploratory data analysis](https://r4ds.hadley.nz/EDA.html) | histograms, density, distribution shape | Section 4 |
+| [§11 — Communication](https://r4ds.hadley.nz/communication.html) | `labs()`, scales, themes, `ggsave()` | Sections 2, 6, 8, 9 |
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework for this session. **Homework 2, Comparing Two Groups**, covers it and is posted with **Non-Parametric T-Tests**.

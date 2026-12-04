@@ -1,0 +1,479 @@
+---
+order: 5
+week: 3
+title: "Activity: Probability & Inference"
+subtitle: "From the normal curve to the confidence interval"
+description: "Hands-on activity: the normal distribution, z-scores and areas under the curve, checking normality, standard error, confidence intervals, and one- and two-sample t-tests on the Arctic grayling length dataset."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+
+# In-class Activity 5: Probability and Inference
+
+### Today's Objectives
+
+1.  Summarize a sample with **mean, SD, n and SE**, and wrap them in a reusable **function**
+2.  Draw a **normal curve** over real data and see where it fits and where it does not
+3.  Convert values to **z-scores** and say what standardizing changes (and what it does not)
+4.  Use `pnorm()` and `qnorm()` to turn **area under the curve** into probability, in both directions
+5.  Check the normality assumption with a **Shapiro-Wilk** test and a **Q-Q plot**
+6.  Tell **SD** from **SE**, and build a 95% **confidence interval** by hand
+7.  Explain why the multiplier is **t**, not 1.96
+8.  Run and read **one- and two-sample t-tests**
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/05_probability_inference.R){.btn .btn-secondary download="05_probability_inference.R"} [📥 Grayling data](https://wlperry.github.io/ecostats_2026/content/probability_inference/data/gray_I3_I8.csv){.btn .btn-primary download="gray_I3_I8.csv"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/05_probability_inference.R`, and the `.csv` in your `data/` folder.
+-   Install anything you are missing first: `install.packages("janitor")`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the grayling data, and follow the **Swap:** line.
+-   **Written for you:** the data read (Section 1) and the `summary_stats()` function (Section 3). You run them and read them.
+-   The **Q** prompts are **things to think about**, not homework. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Data and summary statistics | 1–3 | 20 |
+| 2 · The normal curve, z-scores, area | 4–5 | 30 |
+| 3 · Checking normality | 6 | 15 |
+| 4 · SD, SE and confidence intervals | 7 | 20 |
+| 5 · t-tests | 8 | 20 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today. The goal is to **read** them.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Before today you could import data, summarize it and plot it. Today you ask how far a **sample** can be trusted: how a normal curve turns into probabilities, how to check that the curve fits, and how a mean and its standard error become a confidence interval and a t-test. Every test for the rest of the course is built on these pieces.
+
+| Piece | Function | The question it answers |
+|------------------|-----------------------------|------------------------|
+| z-score | `(x - mean) / sd` | how many SDs from the mean? |
+| area | `pnorm()`, `qnorm()` | how likely, and where is the cutoff? |
+| normality | `shapiro.test()`, Q-Q plot | does the normal curve fit? |
+| interval | `qt()`, `t.test()` | where is μ? |
+| test | `t.test()` | is μ equal to a value, or to another μ? |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Data and summary statistics *(after lecture Part 1)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(janitor)   # round_half_up()
+library(tidyverse)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+g_df <- read_csv("data/gray_I3_I8.csv")
+
+i3_df <- g_df %>% filter(lake == "I3")
+
+head(g_df)
+```
+
+# Section 2 · Summary statistics by lake
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 Summary statistics by lake ------------------------
+stats_df <- g_df %>%
+  group_by(lake) %>%
+  summarize(
+    mean_length = mean(length_mm, na.rm = TRUE),
+    sd_length   = sd(length_mm, na.rm = TRUE),
+    n           = sum(!is.na(length_mm)),
+    se_length   = sd_length / sqrt(n),
+    .groups = "drop"
+  )
+stats_df
+```
+
+✏️ **Q1:** Which lake has more fish measured? Which has the larger mean length? Which has the larger SD?
+
+# Section 3 · A reusable summary function
+
+You just typed out `mean`, `sd`, `n` and `se` by hand. You will want those same four numbers in *every* analysis from here on, so package them into a **function** and never type that block again.
+
+::: callout-note
+**This one is a tool, not a lesson.** The function is already written in the script skeleton. Read it and run it. Then **type** the three lines that use it.
+
+`{{ variable }}` (the "curly-curly" braces) is what lets you hand the function a *bare column name* like `length_mm` instead of a quoted string. It is the one piece of syntax here worth remembering.
+:::
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- 3 A reusable summary function -----------------------
+summary_stats <- function(data, variable) {
+  data %>%
+    summarize(
+      n        = sum(!is.na({{ variable }})),
+      mean     = mean({{ variable }}, na.rm = TRUE),
+      sd       = sd({{ variable }}, na.rm = TRUE),
+      se       = sd / sqrt(n),
+      ci_lower = mean - qt(0.975, df = n - 1) * se,
+      ci_upper = mean + qt(0.975, df = n - 1) * se,
+      .groups  = "drop"
+    ) %>%
+    mutate(across(c(mean, sd, se, ci_lower, ci_upper),
+                  ~ round_half_up(.x, 2)))
+}
+```
+
+**▶ Type this yourself** (under the function): now use it, three ways, no retyping.
+
+``` r
+g_df %>% group_by(lake) %>% summary_stats(length_mm)   # per lake
+
+g_df %>% summary_stats(length_mm)                      # both lakes pooled
+
+g_df %>% group_by(lake) %>% summary_stats(mass_g)      # a different column
+```
+
+✏️ **Q2:** Compare the first result to `stats_df` from Section 2. Do the `mean`, `sd` and `se` columns match?
+
+✏️ **Q3:** The function also returns `ci_lower` and `ci_upper`, a 95% confidence interval. We have not explained those yet. **That is Section 7.** For now, just notice they are there.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — The normal curve, z-scores and area *(after lecture Parts 1–2)*
+
+# Section 4 · The normal curve and z-scores
+
+> 📖 **Read more:** Whitlock & Schluter Ch. 10 (The Normal Distribution); Gotelli & Ellison Ch. 2.
+
+A normal distribution is fully described by just two numbers: its mean (μ) and its standard deviation (σ). Draw the normal curve that matches the I3 fish and see how well it fits. Then **standardize**: there is a different normal curve for every μ and σ, but z-scores rescale any of them into the *same* units, standard deviations from the mean.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 The normal curve and z-scores ---------------------
+i3_mean <- mean(i3_df$length_mm, na.rm = TRUE)
+i3_sd   <- sd(i3_df$length_mm, na.rm = TRUE)
+
+i3_df %>%
+  ggplot(aes(x = length_mm)) +
+  geom_histogram(aes(y = after_stat(density)), binwidth = 10,
+                 fill = "lightblue", colour = "white") +
+  stat_function(fun = dnorm, args = list(mean = i3_mean, sd = i3_sd),
+                colour = "red", linewidth = 1) +
+  labs(x = "Length (mm)", y = "Density")
+
+# z-scores
+i3_df <- i3_df %>%
+  mutate(z_score = (length_mm - i3_mean) / i3_sd)
+
+i3_df %>%
+  select(lake, length_mm, z_score) %>%
+  head()
+
+i3_df %>%
+  ggplot(aes(x = z_score)) +
+  geom_histogram(binwidth = 0.25, fill = "blue", alpha = 0.7) +
+  labs(x = "z (SDs from the mean)", y = "Count")
+
+# what fraction of our fish really are within 1 SD?
+within_1sd <- mean(abs(i3_df$z_score) <= 1, na.rm = TRUE)
+round_half_up(100 * within_1sd, 1)
+```
+
+✏️ **Q4:** Where does the red curve sit **above** the blue bars, and where does it sit **below** them? Look especially at the right-hand side.
+
+✏️ **Q5:** Compare the z-score histogram to the first one. What changed, the **shape** or just the **axis numbers**?
+
+✏️ **Q6:** A perfect normal distribution gives 68% within 1 SD. What did you get, and is the gap big or small?
+
+# Section 5 · Area under the curve is probability
+
+> 📖 **Read more:** Whitlock & Schluter Ch. 5 (Probability) and Ch. 10.
+
+The whole point of a density curve is that **area under it is probability**. `pnorm()` gives that area without any integration.
+
+| Function | You give it | You get back |
+|----|----|----|
+| `pnorm(z)` | a **z** | the **area to the left** |
+| `qnorm(p)` | an **area** | the **z** that cuts it off |
+| `dnorm(z)` | a **z** | the **height** of the curve |
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 Area under the curve ------------------------------
+pnorm(1.96)          # area to the LEFT of 1.96
+1 - pnorm(1.96)      # area to the RIGHT
+qnorm(0.975)         # the z with 97.5% to its left - the inverse of pnorm
+
+# the worked example from lecture: how rare is a 300 mm grayling?
+z_300 <- (300 - i3_mean) / i3_sd
+round_half_up(z_300, 2)                          # should be about 1.22
+
+round_half_up(100 * (1 - pnorm(z_300)), 1)       # % of fish LONGER than 300 mm
+
+# and run it backwards, from a probability to a length
+z_top5 <- qnorm(0.95)
+length_top5 <- i3_mean + z_top5 * i3_sd
+round_half_up(length_top5, 1)
+
+# percentage of I3 fish SHORTER than 240 mm
+z_240 <- (240 - i3_mean) / i3_sd
+round_half_up(100 * pnorm(z_240), 1)
+```
+
+✏️ **Q7:** In one sentence, what does the `length_top5` number mean to someone fishing lake I3?
+
+✏️ **Q8:** Look at the last two lines. Why did we convert 240 to a z-score first? What does `pnorm()` return?
+
+::: callout-tip
+**🚀 If you finish early:** Mark the 300 mm cutoff on the density of the fish themselves.
+
+``` r
+i3_df %>%
+  ggplot(aes(x = length_mm)) +
+  geom_density(fill = "lightblue", alpha = 0.5) +
+  geom_vline(xintercept = 300, colour = "red", linetype = "dashed")
+```
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Checking the assumption *(after lecture Part 3)*
+
+# Section 6 · Is it really normal?
+
+> 📖 **Read more:** Whitlock & Schluter Ch. 13 (Handling Violations of Assumptions).
+
+Every number in Section 5 assumed the fish are normally distributed. Now test that.
+
+**Watch the hypotheses. They run backwards from what you expect:**
+
+- **H₀: the data ARE normal**
+- **Hₐ: the data are NOT normal**
+- so **p < 0.05 means NOT normal**, and a small p-value here is bad news
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 Is it really normal? ------------------------------
+shapiro.test(i3_df$length_mm)
+
+i3_df %>%
+  ggplot(aes(sample = length_mm)) +
+  stat_qq() +
+  stat_qq_line(colour = "red") +
+  labs(x = "Theoretical quantiles", y = "Sample quantiles")
+
+# so how wrong was our 300 mm answer? theory vs the actual fish
+round_half_up(100 * (1 - pnorm(300, i3_mean, i3_sd)), 1)           # normal theory
+round_half_up(100 * mean(i3_df$length_mm > 300, na.rm = TRUE), 1)  # actual fish
+```
+
+✏️ **Q9:** What is the p-value, and what does it say about normality? On the Q-Q plot, where do the points leave the red line?
+
+✏️ **Q10:** How far apart are the last two numbers? Why does it matter that the disagreement is out in the **tail** rather than in the middle?
+
+::: callout-tip
+**🚀 If you finish early:** Run `shapiro.test()` on lake I8 as well. Is it normal? Does the Q-Q plot agree with the p-value?
+
+``` r
+i8_df <- g_df %>% filter(lake == "I8")
+
+shapiro.test(i8_df$length_mm)
+
+i8_df %>%
+  ggplot(aes(sample = length_mm)) +
+  stat_qq() +
+  stat_qq_line(colour = "red")
+```
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 4 — SD, SE and confidence intervals *(after lecture Part 4)*
+
+# Section 7 · SD, SE and confidence intervals
+
+> 📖 **Read more:** Whitlock & Schluter Ch. 4 (Estimating with Uncertainty). This is the chapter that separates SD from SE.
+
+**SD** describes how much *individual fish* vary. **SE** describes how much a *sample mean* would vary from study to study. They answer different questions and must not be swapped.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 7 SD, SE and confidence intervals -------------------
+i3_n  <- sum(!is.na(i3_df$length_mm))
+i3_se <- i3_sd / sqrt(i3_n)
+
+tibble(
+  n  = i3_n,
+  SD = round_half_up(i3_sd, 1),
+  SE = round_half_up(i3_se, 1)
+)
+
+# a 95% CI by hand, the way the formula reads: ybar +/- t * SE
+t_crit <- qt(0.975, df = i3_n - 1)   # two-tailed, 95%
+t_crit
+
+ci_lower <- i3_mean - t_crit * i3_se
+ci_upper <- i3_mean + t_crit * i3_se
+
+round_half_up(c(ci_lower, ci_upper), 1)
+
+# check yourself two ways: R's t.test(), and your function from Section 3
+t.test(i3_df$length_mm)$conf.int          # R's answer
+
+i3_df %>% summary_stats(length_mm)        # your function's answer
+
+# why t and not 1.96? take a small sample and watch the multiplier change
+set.seed(42)
+small_sample <- i3_df %>% slice_sample(n = 10)
+
+s_mean <- mean(small_sample$length_mm)
+s_se   <- sd(small_sample$length_mm) / sqrt(10)
+
+tibble(
+  method = c("z (wrong here)", "t (correct)"),
+  crit   = round_half_up(c(1.96, qt(0.975, df = 9)), 3),
+  lower  = round_half_up(s_mean - crit * s_se, 1),
+  upper  = round_half_up(s_mean + crit * s_se, 1),
+  width  = round_half_up(upper - lower, 1)
+)
+```
+
+✏️ **Q11:** If we measured 4× as many fish, which of SD and SE would shrink, and by how much?
+
+✏️ **Q12:** Do all three intervals (yours by hand, `t.test()`, and `summary_stats()`) agree?
+
+> 💡 **That is the payoff.** The `ci_lower` / `ci_upper` columns were in your function's output back in Section 3, before you knew what they meant. Now you do, and you get them on any grouped dataset for free:
+>
+> ``` r
+> g_df %>% group_by(lake) %>% summary_stats(length_mm)
+> ```
+>
+> One line, and every lake gets a mean, an SE, and a confidence interval.
+
+✏️ **Q13:** Write the I3 interval as a sentence you could put in a paper.
+
+✏️ **Q14:** In the small-sample table, which interval is wider, and why is the wider one the *honest* one?
+
+::: callout-note
+**The interpretation to get right**
+
+❌ "There is a 95% chance μ is in my interval."
+✅ "95% of intervals built this way capture μ."
+
+μ is a fixed number. The **interval** is what is random.
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 5 — t-tests *(after lecture Part 5)*
+
+# Section 8 · One- and two-sample t-tests
+
+> 📖 **Read more:** Whitlock & Schluter Ch. 11 (Inference for a Normal Population), Ch. 12 (Comparing Two Means) and Ch. 6 (Hypothesis Testing).
+
+A CI asks *where is μ?* A t-test asks *is μ equal to some specific value?* First a **one-sample** test: do I3 fish differ from a historical mean of 260 mm? Then a **two-sample** test for the question "Are fish in Lake I8 longer than fish in Lake I3?"
+
+This second question has a **direction**, so it is one-tailed. R orders `lake` alphabetically and tests I3 − I8, so "I8 is longer" means that difference is **less** than zero.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 8 One- and two-sample t-tests -----------------------
+t.test(i3_df$length_mm, mu = 260)
+
+t.test(length_mm ~ lake, data = g_df, alternative = "less")
+```
+
+✏️ **Q15:** For the one-sample test, fill these in from the output (on paper or in your head): H0, Ha, t, df, p-value, the 95% CI, and your decision at α = 0.05.
+
+✏️ **Q16:** Does the confidence interval contain 260? Explain how that answer and the p-value are telling you the *same thing*.
+
+✏️ **Q17:** Write H0 and Ha for the two-lake question. What do you conclude? Report the **difference in mm**, not just the p-value.
+
+✏️ **Q18:** The output says "Welch Two Sample t-test". Look back at the SDs in Section 2. Why is Welch the right default here?
+
+::: callout-tip
+**🚀 If you finish early:** Rerun the two-sample test with `alternative = "two.sided"`. Does the p-value change? Does the conclusion? Which should you have chosen *before* seeing the data?
+
+``` r
+t.test(length_mm ~ lake, data = g_df, alternative = "two.sided")
+```
+:::
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Draw a normal curve over real data and see where it fits and where it doesn't
+- [ ] Convert values to z-scores and explain what standardizing does and does not change
+- [ ] Use `pnorm()` for areas and `qnorm()` for cutoffs, in both directions
+- [ ] Run and read a Shapiro-Wilk test, remembering that p < 0.05 means **not** normal
+- [ ] Say when to use SD and when to use SE
+- [ ] Build a 95% CI by hand and state correctly what the 95% refers to
+- [ ] Explain why the multiplier is t rather than 1.96
+- [ ] Run and interpret one- and two-sample t-tests
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** A sample mean is only an estimate. The SE says how far off it might be, and a confidence interval or t-test turns that into a statement you can defend.
+
+------------------------------------------------------------------------
+
+## Readings
+
+**Before next class**: chapter PDFs are on **Canvas**.
+
+- **Whitlock & Schluter**: **Ch. 10**, The Normal Distribution; **Ch. 4**, Estimating with Uncertainty; **Ch. 6**, Hypothesis Testing. If you read only one, read **Ch. 4**
+- **Gotelli & Ellison**: **Ch. 2**, Random Variables and Probability Distributions; **Ch. 4**, Framing and Testing Hypotheses
+
+| Activity section | Read |
+|----|----|
+| Sections 1–3, summary stats | W&S Ch. 3, Ch. 10 |
+| Sections 4–5, z-scores, area as probability | W&S Ch. 10; Gotelli Ch. 2 |
+| Section 6, checking normality | W&S Ch. 13 |
+| Section 7, SD, SE, confidence intervals | W&S Ch. 4; Ch. 11 |
+| Section 8, t-tests | W&S Ch. 11, Ch. 6, Ch. 12; Gotelli Ch. 4 |
+
+**If you want more:** [R4DS §13 — Numbers](https://r4ds.hadley.nz/numbers.html) for `mean()`, `sd()` and rounding, and [§9 — Layers](https://r4ds.hadley.nz/layers.html) for the plots.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework for this session. **Homework 2, Comparing Two Groups**, covers it and is posted with **Non-Parametric T-Tests**.

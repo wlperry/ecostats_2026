@@ -1,0 +1,329 @@
+---
+order: 8
+week: 5
+title: "Activity: Power and Type I & II Error"
+subtitle: "Power and error rates"
+description: "Hands-on activity: Type I/II error, Cohen's d, and statistical power calculated a priori and retrospectively with the pwr package, on the class pine needle data and the horned lizard predation dataset from Whitlock & Schluter, Ch. 12."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 8: Power and Type I & II Error
+
+### Today's Objectives
+
+1.  Name the four outcomes of a test, and tell a **Type I** error (α) from a **Type II** error (β)
+2.  Say what **power** (1 − β) is, and what raises it
+3.  Calculate **Cohen's d** for a paired design, an unpaired design, and the horned lizards
+4.  Run an **a priori** power analysis with `pwr.t.test()` to find the sample size a study needs
+5.  Handle **unequal group sizes** with `pwr.t2n.test()`
+6.  Run a **retrospective** power analysis, and say why it cannot excuse a null result
+7.  See what **pairing** buys you in power
+8.  Tell **SD, SE and CI** apart, and see how **pseudoreplication** inflates apparent power
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/08_power_and_error.R){.btn .btn-primary download="08_power_and_error.R"} [📥 Pine needle data](data/pine_data.csv){.btn .btn-primary download="pine_data.csv"} [📥 Horned lizard data](data/horned_lizards.csv){.btn .btn-primary download="horned_lizards.csv"} [📥 Tools script (.R)](themes_functions/r_themes_and_functions.R){.btn .btn-primary download="r_themes_and_functions.R"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/08_power_and_error.R`. Save the two data files in `data/` and the tools script in `themes_functions/`.
+-   Install anything you are missing **before class**:
+
+``` r
+install.packages(c("effectsize", "pwr"))
+```
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries, the tools script and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the pine needles and the horned lizards, and use the **Swap:** line to change the names.
+-   **Written for you:** the libraries and the data (Section 1). **Section 2 has no code**: it is for talking.
+-   The **Q** prompts are **things to think about**. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Errors, power and effect size | 1–3 | 25 |
+| 2 · Planning a study | 4–5 | 25 |
+| 3 · Looking back, and pairing | 6–7 | 30 |
+| 4 · Error bars and pseudoreplication | 8–9 | 25 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+::: callout-important
+## The data
+
+`pine_data.csv` has the same six columns you have used all term (`source_file`, `team`, `replicate`, `side`, `needle_length_mm`, `needle_width_mm`). `horned_lizards.csv` has two:
+
+| Column | What it is |
+|--------------------|------------------------------------------|
+| `squamosal_horn_length_mm` | horn length, millimetres (1 `NA`) |
+| `survival` | `"living"` or `"killed"` by shrike predation |
+:::
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+In the t-test sessions you asked whether two groups differ, and got a p-value. Today is the other half of that story: what happens when the answer is wrong, and how big a study you need so that it is not.
+
+| Question | Tool today |
+|---------------------------|------------------------------------|
+| What are the ways to be wrong? | Type I (α) and Type II (β) error |
+| How big is the difference? | Cohen's d, `cohens_d()` |
+| How many do I need? | `pwr.t.test()` a priori |
+| Unequal groups? | `pwr.t2n.test()` |
+| What power did I have? | `pwr.t.test()` retrospectively |
+| How do I get more power? | pair your design |
+| What do the error bars mean? | `summary_stats()`: SD, SE, CI |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Errors, power and effect size *(after lecture Parts 1–3)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(effectsize)   # cohens_d()
+library(pwr)          # pwr.t.test(), pwr.t2n.test(), cohen.ES()
+library(tidyverse)
+
+options(scipen = 999)
+
+# summary_stats() lives in the tools script
+source("themes_functions/r_themes_and_functions.R")
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+pine_df <- read_csv("data/pine_data.csv")
+
+# one mean per team per side: the tree is the replicate, not the needle
+p_df <- pine_df %>%
+  group_by(team, side) %>%
+  summarise(needle_length_mm = mean(needle_length_mm, na.rm = TRUE),
+            .groups = "drop")
+
+# the same means, one row per team (for the paired d)
+p_wide_df <- p_df %>%
+  pivot_wider(names_from = side, values_from = needle_length_mm)
+
+lizard_df <- read_csv("data/horned_lizards.csv") %>%
+  filter(!is.na(squamosal_horn_length_mm))
+
+p_df
+lizard_df
+```
+
+# Section 2 · Two ways to be wrong, and what power is
+
+*No code in this section: it is for talking.*
+
+Crossing the *statistical decision* against the *unknown truth* gives four outcomes: correct rejection, correct non-rejection, a **Type I error (α)**, a false positive, and a **Type II error (β)**, a false negative. **Power = 1 − β** is the probability of detecting a true effect, of rejecting H₀ when it really is false. **80% power** is the usual convention for an adequately powered study.
+
+✏️ **Q1:** For each scenario, is it a Type I error, a Type II error, or a correct decision?
+
+1.  A study concludes sunny-side pine needles are longer, when really there is no difference.
+2.  A study fails to detect a real horn-length difference between surviving and predated lizards, and concludes there is none.
+3.  A study correctly detects that predated lizards have shorter horns.
+
+✏️ **Q2:** List the four things that increase power.
+
+# Section 3 · Effect size: Cohen's d
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 Effect size: Cohen's d ----------------------------
+# Cohen's rough benchmarks for small, medium and large
+cohen.ES(test = "t", size = "small")$effect.size
+cohen.ES(test = "t", size = "medium")$effect.size
+cohen.ES(test = "t", size = "large")$effect.size
+
+# the real Cohen's d for both datasets
+d_unpaired <- cohens_d(needle_length_mm ~ side, data = p_df)
+d_unpaired
+
+d_paired <- cohens_d(p_wide_df$shady, p_wide_df$sunny, paired = TRUE)
+d_paired
+
+d_lizard <- cohens_d(squamosal_horn_length_mm ~ survival, data = lizard_df)
+d_lizard
+```
+
+The same four trees give a different d depending on whether you pair them or not. The lizards are a separate dataset.
+
+✏️ **Q3:** Record all three d values, and which Cohen bucket (small / medium / large) each lands in: unpaired pine, paired pine, lizard.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — Planning a study *(after lecture Parts 4–6)*
+
+# Section 4 · A priori power
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 A priori power ------------------------------------
+# the pine study: n per side for 80% power
+pwr.t.test(d = d_unpaired$Cohens_d, power = 0.80,
+           sig.level = 0.05, type = "two.sample")
+
+# a smaller effect: a NEW study where you only expect d = 0.5
+pwr.t.test(d = 0.5, power = 0.80, sig.level = 0.05, type = "two.sample")
+```
+
+The most useful power analysis happens **before** you collect data: guess or borrow an effect size, then ask what sample size gives 80% power. Always round `n` **up**. The lizards gave a *large* effect (d ≈ 0.87); the second call plans a study that expects only a *medium* one, with **equal** group sizes.
+
+✏️ **Q4:** How many trees per side does the first call ask for? How many did we actually collect?
+
+✏️ **Q5:** How does the n for d = 0.5 compare with the pine study's per-side n?
+
+# Section 5 · Unequal group sizes
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 Unequal group sizes -------------------------------
+pwr.t2n.test(n1 = sum(lizard_df$survival == "living"),
+             n2 = sum(lizard_df$survival == "killed"),
+             d = d_lizard$Cohens_d, sig.level = 0.05)
+```
+
+The lizard groups are far from equal (154 living vs. 30 killed). `pwr.t2n.test()` takes the two **actual** group sizes directly: no averaging, no workaround.
+
+✏️ **Q6:** What is the power? Compare it with the pine study's power at n = 4 (you compute that next, in Section 6).
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Looking back, and pairing *(after lecture Parts 7–8)*
+
+# Section 6 · Retrospective power
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 Retrospective power -------------------------------
+# pine, unpaired: n = 4 trees per side
+pwr.t.test(n = 4, d = d_unpaired$Cohens_d,
+           sig.level = 0.05, type = "two.sample")
+
+# pine, paired: the same four trees
+pwr.t.test(n = 4, d = d_paired$Cohens_d,
+           sig.level = 0.05, type = "paired")
+```
+
+The other direction: **after** a study, ask what power your actual n and observed effect size gave you.
+
+::: callout-warning
+## ⚠️ A warning about "post-hoc power"
+
+Computing power *from the effect size you observed* is a known trap. It is fine for planning the next study, but it is **not** a valid way to explain away a non-significant result. "Our result was non-significant, but we had low power" says the same thing twice.
+:::
+
+✏️ **Q7:** What is the unpaired power? If the pine difference is completely real, how often out of 10 would a study like ours **miss** it?
+
+✏️ **Q8:** How much higher is the paired power than the unpaired power?
+
+# Section 7 · Pairing buys you power
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 7 Pairing buys you power ----------------------------
+# trees needed for 80% power, paired
+pwr.t.test(d = d_paired$Cohens_d, power = 0.80,
+           sig.level = 0.05, type = "paired")
+```
+
+✏️ **Q9:** Fill in the table using Sections 4, 6 and 7.
+
+| Design   | Power at n = 4 | Trees for 80% power |
+|----------|----------------|---------------------|
+| unpaired | \_\_\_         | \_\_\_ per side     |
+| paired   | \_\_\_         | \_\_\_ total        |
+
+✏️ **Q10:** Same trees. Same needles. Same measurements. Where did the extra power come from?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 4 — Error bars and pseudoreplication *(after lecture Parts 9–10)*
+
+# Section 8 · Error bars: SD, SE and CI
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 8 Error bars: SD, SE and CI -------------------------
+lizard_df %>%
+  group_by(survival) %>%
+  reframe(summary_stats(squamosal_horn_length_mm))
+```
+
+`summary_stats()` gives you all three from one call: **SD** (spread of the raw data), **SE** (precision of the mean, `SD / sqrt(n)`), and the **95% CI** (plausible range for the true mean).
+
+✏️ **Q11:** Which of the three (SD, SE, CI) is widest, and which is narrowest, for each group? A large sample doesn't shrink SD. What does it shrink, and why?
+
+# Section 9 · Pseudoreplication
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 9 Pseudoreplication ---------------------------------
+# the WRONG n: 32 needles per side, not 4 trees
+pwr.t.test(n = 32, d = d_unpaired$Cohens_d,
+           sig.level = 0.05, type = "two.sample")
+```
+
+**Pseudoreplication** occurs when measurements that are not independent are analyzed as if they were, for example treating every pine needle as an independent replicate instead of every tree. Our pine data has 64 rows (needles), but only 4 trees per side.
+
+✏️ **Q12:** Compare the power above with your honest answer at n = 4 in Section 6. Is it higher or lower? Does that make the study *actually* better, or just make us *believe* it was?
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Classify a scenario as a Type I error, a Type II error, or a correct decision
+- [ ] Calculate Cohen's d for a paired and an unpaired design
+- [ ] Run an a priori power analysis with `pwr.t.test()` to find a required sample size
+- [ ] Run a power analysis for unequal group sizes with `pwr.t2n.test()`
+- [ ] Run a retrospective power analysis and explain why it should not excuse a null result
+- [ ] Explain what SD, SE and CI each answer, and how pseudoreplication distorts them
+
+Think about these on your way out (nothing to hand in):
+
+1.  Why is an a priori power analysis only as good as the effect size fed into it?
+2.  Why does `pwr.t2n.test()` beat the old harmonic-mean workaround for unequal groups?
+3.  Why can pairing buy more power than adding raw sample size?
+4.  How would you explain "our study wasn't wrong, it just didn't have enough power" to someone who has never taken a statistics course?
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** a priori power is for **planning** the next study. Report effect size and power alongside p-values, not instead of them, and never use retrospective power to excuse a null result.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework for this session. The schedule lists no homework for module 08.

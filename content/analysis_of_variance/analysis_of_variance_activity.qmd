@@ -1,0 +1,331 @@
+---
+order: 12
+week: 8
+title: "Activity: Analysis of Variance"
+subtitle: "Single-factor ANOVA"
+description: "In-class activity on the fiddler crab claw-radiator experiment: build the sums of squares by hand, run the ANOVA, check its assumptions, set the reference level with fct_relevel(), and find which groups actually differ with Tukey HSD and emmeans."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 12: Analysis of Variance
+
+### Today's Objectives
+
+1.  **Plot** the data before you test it: the radiator hypothesis, in a picture
+2.  Build $SS_{total}$, $SS_{among}$ and $SS_{within}$ **by hand**, and see that they add up
+3.  Run the **one-way ANOVA** with `lm()` + `anova()`, and match the table to your sums of squares
+4.  Say what a significant **F** does, and does not, tell you
+5.  Check the **assumptions** on the residuals: diagnostic plots, **Shapiro-Wilk**, **Levene**
+6.  Set the **reference level** with `fct_relevel()` and say what it changes and what it does not
+7.  Find **which groups differ** with `TukeyHSD()`, and with `emmeans()` + `pairs()`, and turn them into **letters**
+8.  Show the result as a figure of group means ± SE
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/12_analysis_of_variance.R){.btn .btn-primary download="12_analysis_of_variance.R"} [📥 Crab data](data/fiddler_crabs.csv){.btn .btn-primary download="fiddler_crabs.csv"} [📥 Tools script (.R)](themes_functions/r_themes_and_functions.R){.btn .btn-primary download="r_themes_and_functions.R"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/12_analysis_of_variance.R`, the crab data in your `data/` folder, and the tools script in `themes_functions/`.
+-   Install anything you are missing **before class**:
+
+``` r
+install.packages(c("car", "emmeans", "multcomp"))
+```
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the crabs, following the **Swap:** line.
+-   **Written for you:** Section 1 (the libraries and the data read), Section 3 (the sums of squares) and Section 8 (the final figure). You run them and read them.
+-   The **Q** prompts are **things to think about**. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · The data and the sums of squares | 1–3 | 30 |
+| 2 · The ANOVA and its assumptions | 4–5 | 25 |
+| 3 · Reference level and post-hoc tests | 6–7 | 35 |
+| 4 · The figure | 8 | 15 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today. The one exception is **Section 8, the final figure**, which is written for you.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+The lecture's dataset: **84 fiddler crabs**, 21 in each of four groups, with body temperature above ambient measured in the field. Does the male's oversized major claw act as a **heat radiator**?
+
+-   `intact male`: the control
+-   `male major removed`: the big claw taken off
+-   `male minor removed`: a small claw taken off, the procedural control
+-   `female`: never had a major claw
+
+If the claw sheds heat, removing it should make males **hotter**.
+
+| Question | Tool today | Section |
+|------------------------|------------------------|-----------|
+| What does the data look like? | boxplot + jitter | 1–2 |
+| Where does the variation go? | $SS_{total}$ = $SS_{among}$ + $SS_{within}$ | 3 |
+| Do the groups differ? | `lm()` + `anova()` | 4 |
+| Can I trust that? | residual plots, Shapiro, Levene | 5 |
+| Which group is the baseline? | `fct_relevel()` | 6 |
+| Which groups differ? | `TukeyHSD()`, `emmeans()`, `cld()` | 7 |
+| What does it look like? | means ± SE | 8 |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — The data and the sums of squares *(after lecture Parts 1–4)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(tidyverse)
+library(car)       # leveneTest()
+library(emmeans)   # emmeans(), pairs()
+# multcomp is used as multcomp::cld(); do NOT library() it
+# (it masks dplyr::select())
+
+source("themes_functions/r_themes_and_functions.R")
+
+# the figures/ folder is where ggsave() saves (Section 8)
+dir.create("figures", showWarnings = FALSE)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+crab_df <- read_csv("data/fiddler_crabs.csv") %>%
+  mutate(crab_type = factor(crab_type))
+
+count(crab_df, crab_type)
+```
+
+Do **not** run `library(multcomp)`: it masks `dplyr::select()` and your pipes start failing for no visible reason. Use the `multcomp::` prefix instead.
+
+# Section 2 · Look before you test
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 Look before you test ------------------------------
+ggplot(crab_df, aes(crab_type, body_temp_c)) +
+  geom_boxplot() +
+  geom_jitter(width = 0.15, alpha = 0.5)
+```
+
+✏️ **Q1:** Which group looks warmest, and does the picture match the radiator prediction?
+
+# Section 3 · Build the sums of squares
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- 3 Build the sums of squares -------------------------
+grand_mean <- mean(crab_df$body_temp_c)
+
+crab_parts <- crab_df %>%
+  group_by(crab_type) %>%
+  mutate(group_mean = mean(body_temp_c)) %>%
+  ungroup()
+
+ss_total  <- sum((crab_parts$body_temp_c - grand_mean)^2)
+ss_among  <- sum((crab_parts$group_mean  - grand_mean)^2)
+ss_within <- sum((crab_parts$body_temp_c - crab_parts$group_mean)^2)
+
+c(total = ss_total, among = ss_among, within = ss_within)
+
+ss_among + ss_within
+```
+
+✏️ **Q2:** Does the partition add up (`ss_among + ss_within` vs `ss_total`), and what fraction does the grouping explain (`ss_among / ss_total`)?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — The ANOVA and its assumptions *(after lecture Parts 4–6)*
+
+# Section 4 · The ANOVA
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 The ANOVA -----------------------------------------
+crab_model <- lm(body_temp_c ~ crab_type, data = crab_df)
+
+summary(crab_model)
+
+anova(crab_model)
+```
+
+✏️ **Q3:** Match the table to what you computed in Section 3. Sum Sq for `crab_type` and for Residuals, the two Df, F, p, and R². Compare R² with `ss_among / ss_total`. The `(Intercept)` is which group's mean, and why?
+
+✏️ **Q4:** Write down exactly what this p-value licenses you to say, and one thing it does **not**.
+
+# Section 5 · Check the assumptions
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 Check the assumptions -----------------------------
+par(mfrow = c(2, 2))
+plot(crab_model)
+par(mfrow = c(1, 1))
+
+shapiro.test(residuals(crab_model))
+
+leveneTest(body_temp_c ~ crab_type, data = crab_df)
+```
+
+The four diagnostic plots come first, then the two formal tests.
+
+✏️ **Q5:** Both tests have a null hypothesis you *want* to keep. State each H0, read each p-value, and say whether each assumption passes.
+
+✏️ **Q6:** The third assumption is independence. Why can no plot or test here check it?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Reference level and post-hoc tests *(after lecture Parts 7–8)*
+
+# Section 6 · Set the reference level
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 Set the reference level ---------------------------
+# see the order R chose for you
+levels(crab_df$crab_type)
+summary(crab_model)$coefficients
+
+# put the control first and refit
+crab_df <- crab_df %>%
+  mutate(crab_type = fct_relevel(crab_type, "intact male"))
+
+crab_model <- lm(body_temp_c ~ crab_type, data = crab_df)
+
+summary(crab_model)$coefficients
+
+anova(crab_model)
+```
+
+✏️ **Q7:** Which level was the reference *before* you changed it, why did R pick it, and what is each coefficient comparing? ("Each coefficient is degrees hotter than a ___.")
+
+✏️ **Q8:** Compare the two coefficient tables and the two ANOVA tables. What changed, what did not, and why does the F-test not care which level is first?
+
+# Section 7 · Which groups actually differ?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 7 Which groups actually differ? ---------------------
+TukeyHSD(aov(crab_model))
+
+# the same job with emmeans: means first, then the contrasts
+crab_emm <- emmeans(crab_model, ~ crab_type)
+crab_emm
+
+pairs(crab_emm, adjust = "tukey")
+
+# the six p-values, collapsed into letters
+multcomp::cld(crab_emm, Letters = letters, adjust = "tukey")
+```
+
+`emmeans` is the tool you will use on every model from here on: step one is the estimated marginal means, step two is the pairwise contrasts. `cld()` turns the six p-values into letters.
+
+✏️ **Q9:** Fill in the adjusted p-values for the three comparisons with the control: female − intact male, male major removed − intact male, male minor removed − intact male.
+
+✏️ **Q10:** Do the adjusted p-values from `pairs()` match `TukeyHSD()`? One thing is not the same: look at the **sign** of each estimate. And in the emmeans table every group has the same SE: where does it come from, and why is it not each group's own SD?
+
+✏️ **Q11:** Read the letters. Which groups share a letter with intact male? A shared letter means what, and what does it **not** mean?
+
+✏️ **Q12:** The radiator hypothesis predicts that removing the **major** claw makes males hotter. Does the Tukey output support it? Answer in one sentence, using the number.
+
+✏️ **Q13:** Females *are* significantly hotter than every male group. Why does that not rescue the hypothesis?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 4 — The figure *(after lecture Part 9)*
+
+# Section 8 · The final figure
+
+*Written for you in the skeleton — run it, read it, and save it.*
+
+``` r
+# ---- 8 The final figure ----------------------------------
+crab_summary <- crab_df %>%
+  group_by(crab_type) %>%
+  reframe(summary_stats(body_temp_c))
+
+final_plot <- ggplot(crab_summary, aes(crab_type, mean)) +
+  geom_col(fill = "grey70", width = 0.6) +
+  geom_errorbar(aes(ymin = mean - se, ymax = mean + se), width = 0.15) +
+  labs(
+    title = "Female fiddler crabs run warmer than males",
+    subtitle = "Mean ± 1 SE; removing the major claw did not raise male temperature",
+    x = "Crab type",
+    y = "Body temperature above ambient (C)"
+  ) +
+  theme_regular(base_size = 12)
+
+final_plot
+
+ggsave(
+  "figures/crab_anova.pdf",
+  plot   = final_plot,
+  width  = 7,
+  height = 4.5,
+  units  = "in"
+)
+```
+
+✏️ **Q14:** Open the PDF and check the bars run in the order you releveled to, not alphabetically.
+
+------------------------------------------------------------------------
+
+# Write-up — practice for the homework
+
+Not handed in. Write it in your head, or in a comment at the bottom of the script.
+
+**Results.** Write the sentence you would put in a paper. It needs the test, F with **both** degrees of freedom, the p-value, R², and the post-hoc method, including the comparison that was *not* significant.
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you can:
+
+- [ ] Build $SS_{among}$, $SS_{within}$ and $SS_{total}$ by hand and match them to `anova()`
+- [ ] Say what a significant F does and does not tell you
+- [ ] Check normality and equal variance on the residuals, and name the assumption no test can check
+- [ ] Set a factor's reference level with `fct_relevel()` and explain what it does and does not change
+- [ ] Get the same pairwise comparisons from `TukeyHSD()` and from `emmeans()` + `pairs()`, read the table to answer a specific biological prediction, and report it as a compact letter display
+- [ ] Write a results sentence with both degrees of freedom and an effect size
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** ANOVA asks one question, **do the group means differ?** Only after a significant F do you ask **which** ones, and the post-hoc test, not the F, answers that.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework for this session. **Homework 4, Two-Way ANOVA**, covers it and is posted with **Two-Way ANOVA Redux**.

@@ -1,0 +1,488 @@
+---
+order: 13
+week: 9
+title: "Activity: Two-Way ANOVA"
+subtitle: "Factorial designs"
+description: "Hands-on activity: factorial ANOVA, estimated marginal means, Type I/II/III sums of squares, and effect sizes with the effectsize package, run first on a balanced subsample of the palmerpenguins species-by-sex data and then on the full, naturally unbalanced dataset."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 13: Two-Way (Factorial) ANOVA
+
+### Today's Objectives
+
+1.  Recognize a factorial design and state its three null hypotheses
+2.  Say what *balanced* means, and what it costs to force it
+3.  Fit a two-way factorial ANOVA with `lm()` and read the interaction first
+4.  Check the assumptions on the residuals, not the raw data
+5.  Compute estimated marginal means, and see why they are not just group means
+6.  Compare Type I, II, and III sums of squares on a **balanced** design
+7.  Run the same model on the **unbalanced** design and watch the three types come apart
+8.  Report **effect sizes** with `effectsize`, not just *p*-values
+9.  Report the result, and show the interaction as a figure
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/13_two_way_anova.R){.btn .btn-primary download="13_two_way_anova.R"}
+
+-   Save the skeleton as `scripts/13_two_way_anova.R` in your project.
+-   **No data file.** The penguin data comes from the `palmerpenguins` package.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is right here in this activity.** Type it into your script as we go and run it chunk by chunk. The skeleton has the plumbing — libraries, the data read, the summarise block, the balancing, and the section 7 EMM comparison — and nothing else. Every line of statistics you type yourself.
+-   The **Q** boxes are **things to think about**, not inline homework. Read them, talk them over, answer them in your head. You do **not** have to type answers into the script, and they are not graded.
+-   The **write-up** at the bottom is practice for the homework. Do it, but it is not handed in.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## 🔮 Predict before you run
+
+Factorial ANOVA is easy to fake your way through by reading p-values off a table after the fact. Before each model, say out loud what you expect — which terms will be significant, whether the lines will be parallel — then run it. A wrong prediction points straight at the thing you misunderstood.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · The design and the data | 1–2 | 20 |
+| 2 · Fit it and check it | 3–4 | 25 |
+| 3 · Marginal means and SS | 5–6 | 30 |
+| 4 · The payoff | 7–8 | 30 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**. Press Ctrl/Cmd + Enter on a section's last real line and your cursor jumps to the next line *that has code on it* — without the bumper, that is the next section, way down past the next heading. With it, the cursor stops right there and you keep your place. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today — no labels, colors, or themes. The goal is to **read** them. The one exception is the final figure in section 9, which is practice for the homework figure.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+You have fitted one-way ANOVA and ANCOVA. A **factorial** design crosses two factors, and the new question is the **interaction**: does the effect of one factor depend on the level of the other? Today you fit it on the penguins, first on a design forced to be balanced, then on the real unbalanced one.
+
+| Question | Tool today |
+|---------------------------|------------------------------------|
+| Is the design balanced? | cell counts, `min_n` |
+| Do the factors interact? | `lm(y ~ a * b)`, `Anova()` |
+| Are the residuals OK? | QQ plot, `leveneTest()` |
+| What are the means? | `emmeans`, letters |
+| Do the SS types agree? | Type I, II, III, balanced then unbalanced |
+| How big is it? | partial η² |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — The design and the data *(after lecture Parts 1–2)*
+>
+> Sections 1–2: see the factorial structure, then build a balanced copy of it.
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(palmerpenguins)
+library(car)        # Anova(), leveneTest()
+library(emmeans)    # emmeans(), emmip()
+library(effectsize) # eta_squared(), omega_squared()
+library(broom)      # augment()
+library(tidyverse)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+p_df <- penguins %>%
+  select(spp = species, sex, mass_g = body_mass_g) %>%
+  drop_na(spp, sex, mass_g)
+
+head(p_df)
+
+p_df %>%
+  group_by(spp, sex) %>%
+  summarise(
+    n = n(),
+    mean_mass = mean(mass_g),
+    sd_mass = sd(mass_g),
+    se_mass = sd_mass / sqrt(n),
+    .groups = "drop"
+  )
+```
+
+Two factors — `spp` with 3 levels, `sex` with 2 — crossed, so every species appears with both sexes. That is a **3 × 2 factorial design**, and it has six cells.
+
+✏️ **Q1:** Six groups, one response. A factorial ANOVA tests **three** separate null hypotheses, not one. State all three in words.
+
+------------------------------------------------------------------------
+
+# Section 2 · Count the cells, then force balance
+
+*Written for you in the skeleton — this is bookkeeping, not statistics.*
+
+``` r
+# ---- 2 Count the cells, then force balance ---------------
+p_df %>%
+  count(spp, sex) %>%
+  pivot_wider(names_from = sex, values_from = n)
+
+min_n <- min(count(p_df, spp, sex)$n)
+min_n
+
+set.seed(123)
+pb_df <- p_df %>%
+  group_by(spp, sex) %>%
+  slice_sample(n = min_n) %>%
+  ungroup()
+
+pb_df %>%
+  count(spp, sex) %>%
+  pivot_wider(names_from = sex, values_from = n)
+```
+
+`slice_sample(n = min_n)` inside `group_by()` takes a random `min_n` rows **from each cell**, so every cell ends up the same size. `set.seed(123)` makes that random draw repeatable — everyone in the room gets the same `pb_df`.
+
+✏️ **Q2:** Throwing away a third of your data to get balance is a real cost. Why would anyone pay it on purpose? What does balance buy you?
+
+> 💡 **Key idea:** we are about to run the *same* analysis twice — once on `pb_df` (balanced) and once on `p_df` (unbalanced) — so that every difference you see between them is caused by the imbalance and nothing else. That is the whole design of today's activity.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — Fit it and check it *(after lecture Parts 3–5)*
+>
+> Sections 3–4: fit the balanced factorial model, then check the assumptions.
+
+# Section 3 · Fit the balanced factorial model
+
+One line fits it. We fit under R's **default** contrasts for now — section 6 is where the contrast coding starts to matter.
+
+> 🔮 **Predict first:** three terms — species, sex, and the interaction. Which will be significant? Will the interaction be?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 Fit the balanced factorial model ------------------
+pb_model <- lm(mass_g ~ spp * sex, data = pb_df)
+
+summary(pb_model)
+
+anova(pb_model)
+```
+
+The formula `mass_g ~ spp * sex` is shorthand. R expands the `*` into three terms: `spp + sex + spp:sex` — the two main effects and the interaction.
+
+✏️ **Q3:** Read the `spp:sex` row of the `anova()` table first, before the two main effects. Why does the interaction get read first? (What does a significant interaction do to the *meaning* of a main effect?)
+
+------------------------------------------------------------------------
+
+# Section 4 · Assumptions
+
+The four-panel plot is the one you have run every week. It is in your skeleton.
+
+``` r
+# ---- 4 Assumptions ---------------------------------------
+par(mfrow = c(2, 2))
+plot(pb_model)
+par(mfrow = c(1, 1))
+```
+
+**▶ Type this yourself:**
+
+``` r
+pb_resid_df <- augment(pb_model)
+
+ggplot(pb_resid_df, aes(sample = .resid)) +
+  stat_qq() +
+  stat_qq_line()
+
+ggplot(pb_resid_df, aes(x = .fitted, y = .resid)) +
+  geom_point() +
+  geom_hline(yintercept = 0, linetype = "dashed")
+```
+
+**▶ Type this yourself:**
+
+``` r
+shapiro.test(residuals(pb_model))
+
+leveneTest(mass_g ~ spp * sex, data = pb_df)
+```
+
+✏️ **Q4:** Normality is an assumption about the **residuals**, not about the raw body masses. Why does that distinction matter here? (The three species have very different mean masses — what would a histogram of all 204 raw masses look like?)
+
+✏️ **Q5:** Both tests passed, or both failed? Either way — a factorial ANOVA on balanced data is fairly robust to unequal variance. Why would that robustness disappear once the design is unbalanced?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Marginal means and sums of squares *(after lecture Parts 6–7)*
+>
+> Sections 5–6: get the estimated marginal means, then compare the three SS types on balanced data.
+
+# Section 5 · Estimated marginal means and post-hoc
+
+An **estimated marginal mean** is the model's estimate of a group mean, *averaging over the other factor* — and averaging the **cell means** equally, not the raw rows. The lecture's fertilizer-and-light table is the whole idea in four numbers: when one cell is much bigger than the others, a raw `group_by()` mean lets that cell shout, and the EMM does not.
+
+Last week, with one factor, the two were always identical. From here on they are not.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 Estimated marginal means and post-hoc -------------
+spp_emm <- emmeans(pb_model, ~ spp)
+spp_emm
+pairs(spp_emm)
+
+sex_emm <- emmeans(pb_model, ~ sex)
+sex_emm
+pairs(sex_emm)
+
+cell_emm <- emmeans(pb_model, ~ spp * sex)
+cell_emm
+```
+
+> ⚠️ **Watch out!** `emmeans()` prints `NOTE: Results may be misleading due to involvement in interactions`. That is not an error — it is reminding you of Q6. With a significant interaction, the *marginal* mean for a species is an average across two sexes that behave differently.
+
+> 🔮 **Predict first:** before you run the next chunk — on a **balanced** design, will the EMM for each cell equal the raw mean of that cell? Exactly, or just close?
+
+**▶ Type this yourself:**
+
+``` r
+as.data.frame(cell_emm) %>%
+  select(spp, sex, emmean) %>%
+  pivot_wider(names_from = sex, values_from = emmean)
+
+pb_df %>%
+  group_by(spp, sex) %>%
+  summarise(raw_mean = mean(mass_g), .groups = "drop") %>%
+  pivot_wider(names_from = sex, values_from = raw_mean)
+```
+
+**▶ Type this yourself:**
+
+``` r
+cld_df <- multcomp::cld(cell_emm, Letters = letters, adjust = "sidak") %>%
+  as.data.frame() %>%
+  arrange(spp, sex)
+
+cld_df
+
+emmip(pb_model, sex ~ spp, CIs = TRUE)
+```
+
+`emmip()` is the one-line version of the interaction plot the lecture built by hand with `ggplot()`. Use it here to *look*; you will build the polished one in section 9.
+
+✏️ **Q6:** `emmip()` draws one line per sex across the three species. If there were **no** interaction, what would those two lines look like? Do yours look like that?
+
+------------------------------------------------------------------------
+
+# Section 6 · The three sums-of-squares types, balanced
+
+Three different ways to decide what "the effect of species" means when there is more than one term in the model:
+
+-   **Type I** — *sequential*. Each term gets credit for whatever it explains after the terms listed before it. Order in the formula matters.
+-   **Type II** — each main effect conditions on the *other main effect*, but not on the interaction.
+-   **Type III** — each term conditions on *everything else*, interaction included.
+
+> 🔮 **Predict first:** on this **balanced** dataset, will the three types give the same *F*-values, or different ones?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 The three sums-of-squares types, balanced ---------
+anova(pb_model)            # Type I
+
+Anova(pb_model, type = 2)  # Type II
+```
+
+Type I and Type II are **contrast-free** — they give the same answer however R coded the factors. Type III is not. It needs *orthogonal* contrasts (`contr.sum`), and the contrasts are baked into the model when it is fitted, so changing the option is only half the job: **you have to refit.**
+
+**▶ Type this yourself** — set it, refit, then put R back the way you found it:
+
+``` r
+options(contrasts = c("contr.sum", "contr.poly"))
+
+pb_model_3 <- lm(mass_g ~ spp * sex, data = pb_df)
+
+Anova(pb_model_3, type = 3)  # Type III
+
+options(contrasts = c("contr.treatment", "contr.poly"))
+```
+
+> ⚠️ **Watch out!** This is the single most common silent error in a factorial ANOVA. Run `Anova(pb_model, type = 3)` on the default-contrast model and you get *F* = 196.1 for `spp` instead of 477.2 — a real number, no error, no warning, and wrong. The reset line at the end matters too: leave `contr.sum` switched on and every `summary()` coefficient table for the rest of your session reads against the grand mean instead of a reference level.
+
+✏️ **Q7:** Write down the *F* for `spp` under Types I, II and III on the balanced data. Why do they agree? (What is it about equal cell sizes that makes "order of entry" stop mattering?)
+
+> 💡 **Key idea:** this is the slide where the lecture computed $SS_A$, $SS_B$, $SS_{AB}$ and $SS_{res}$ by hand and they added up to $SS_{total}$ exactly. That addition is what "the three types agree" *means*. On a perfectly balanced design the three SS types are the same number, so the choice is irrelevant and nobody has to defend it. Everything written about Type I vs. II vs. III is about what happens when that stops being true — which is section 7.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 4 — The payoff *(after lecture Parts 8–10)*
+>
+> Sections 7–8: the same analysis, unbalanced, then the effect sizes that go with it. Section 7 is the one you do on your own.
+>
+> The lecture warned you the penguin imbalance is **mild** — five of six cells are exactly even. So the three SS types will separate, but only a little, and no conclusion will change. Your job is to find *where* they separate and say *why*, not to find a dramatic result.
+
+# Section 7 · The same model, unbalanced *(you write this one)*
+
+**This is where we are headed all day.** You have run four moves on `pb_df`: fit, check, EMMs, compare SS types. Now run the same four on the full `p_df` — all 333 birds, imbalance and all — and see what changes.
+
+Only **one** of the six cells is unbalanced (Section 2), so the honest expectation is that very little changes.
+
+> 🔮 **Predict first:** with just one slightly-uneven cell out of six, will the three SS types still agree? Will the EMMs still match the raw means?
+
+**▶ Type this yourself** — fit it, then the three SS types with the same contrast dance as section 6:
+
+``` r
+# ---- 7 The same model, unbalanced ------------------------
+pu_model <- lm(mass_g ~ spp * sex, data = p_df)
+
+summary(pu_model)
+
+anova(pu_model)            # Type I
+
+Anova(pu_model, type = 2)  # Type II
+
+options(contrasts = c("contr.sum", "contr.poly"))
+
+pu_model_3 <- lm(mass_g ~ spp * sex, data = p_df)
+
+Anova(pu_model_3, type = 3)  # Type III
+
+options(contrasts = c("contr.treatment", "contr.poly"))
+```
+
+**▶ Type this yourself** — the assumption checks:
+
+``` r
+shapiro.test(residuals(pu_model))
+
+leveneTest(mass_g ~ spp * sex, data = p_df)
+```
+
+*The EMM comparison below is written for you in the skeleton — it is the same code as section 5 with `p_df` swapped in. Run it and read it.*
+
+``` r
+pu_cell_emm <- emmeans(pu_model, ~ spp * sex)
+
+as.data.frame(pu_cell_emm) %>%
+  select(spp, sex, emmean) %>%
+  pivot_wider(names_from = sex, values_from = emmean)
+
+p_df %>%
+  group_by(spp, sex) %>%
+  summarise(raw_mean = mean(mass_g), .groups = "drop") %>%
+  pivot_wider(names_from = sex, values_from = raw_mean)
+
+emmeans(pu_model, ~ spp)
+```
+
+✏️ **Q8:** Which SS type would you report for this model, and why? Which would you report if the interaction had come out non-significant?
+
+> 💡 **Key idea:** imbalance is not a formatting problem, it is an *interpretation* problem. Once cells are uneven, "the effect of species" stops being one number and becomes a question about what you are holding constant. The three SS types are three different answers to that question. On balanced data they collapse into one, which is why balance is worth something — and why Type III is the safe default when you do not have it.
+
+------------------------------------------------------------------------
+
+# Section 8 · Effect size — how big, not just whether
+
+A *p*-value answers "is there an effect?" It does **not** answer "how big?" With 333 birds, a trivial effect can still clear *p* < 0.05 — so every ANOVA you report needs an effect size next to it.
+
+The lecture built **partial η²** by hand: $\eta^2_p = SS_{effect} / (SS_{effect} + SS_{residual})$. You will not do that again. The `effectsize` package takes the `Anova()` object directly and returns all three terms with confidence intervals.
+
+**▶ Type this yourself** — note it is `pu_model_3`, the orthogonal-contrast refit from section 7:
+
+``` r
+# ---- 8 Effect size ---------------------------------------
+eta_squared(Anova(pu_model_3, type = 3))
+
+omega_squared(Anova(pu_model_3, type = 3))
+```
+
+`effectsize` prints a reminder about Type III needing orthogonal contrasts every time you call it — the same point as section 6. Here it is satisfied, because `pu_model_3` *was* refit under `contr.sum`. Hand it `pu_model` instead and the warning is the only thing standing between you and a wrong effect size.
+
+**▶ Type this yourself** — turn the numbers into words:
+
+``` r
+pu_eta <- eta_squared(Anova(pu_model_3, type = 3))
+
+interpret_eta_squared(pu_eta$Eta2_partial, rules = "field2013")
+```
+
+You should get roughly:
+
+```
+            partial eta^2    95% CI        label
+spp             0.82         [0.80, 1.00]  large
+sex             0.49         [0.43, 1.00]  large
+spp:sex         0.05         [0.02, 1.00]  small
+```
+
+Species accounts for about **82%** of the variation it could have accounted for; sex about **49%**; the interaction about **5%**.
+
+✏️ **Q9:** The `spp:sex` interaction was *significant* in section 7, and its partial η² is 0.05 — the smallest of the three. Say in one sentence what the effect size tells you that the *p*-value did not.
+
+> 💡 **Key idea:** report an effect size with every *F*-test, and report the **same** one throughout — partial η² pairs with Type III SS, which is why the lecture used it all day. The canned "small / medium / large" labels are a crutch for reading the scale, not a verdict. A 5% interaction in a body-mass model may be biologically real and worth a paragraph; a 5% effect somewhere else may be noise. The number is the finding, the label is not.
+
+------------------------------------------------------------------------
+
+# Write-up (practice for the homework)
+
+*Talk these over, or jot answers in your script as `#` comments. Not handed in.*
+
+## Section 9 · Report the model
+
+Use your `pu_model_3` from section 7.
+
+✏️ **Q10:** One sentence per term — species, sex, interaction — saying what each result means for **penguins**, not for the model.
+
+## Section 10 · The final figure
+
+One publication-quality interaction plot: body mass by species, with sex as separate lines or colors, error bars from the EMMs. Proper axis labels, a real theme, readable sizing. Treat it like the homework figure. Build it from `pu_cell_emm`, not from the raw means, and export it with `ggsave()`.
+
+``` r
+# ---- 10 The final figure ---------------------------------
+pub_df <- as.data.frame(pu_cell_emm)
+
+# ... your plot here, then:
+# ggsave("figures/13_penguin_interaction.pdf", width = 7, height = 5)
+```
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+-   [ ] Recognize a factorial design and state its three null hypotheses
+-   [ ] Explain what balance is, how to force it, and what it costs
+-   [ ] Fit a two-way factorial ANOVA with `lm()` and read the interaction before the main effects
+-   [ ] Check normality and equal variance on the **residuals**
+-   [ ] Compute estimated marginal means, and explain why they equal raw means only when the design is balanced
+-   [ ] Explain Type I, II, and III sums of squares, and say when they agree and when they do not
+-   [ ] Choose and defend an SS type for an unbalanced design
+-   [ ] Report partial η² (and ω²) with `effectsize`, and say what it adds to the *p*-value
+-   [ ] Show an interaction as a figure, and match it to the *p*-value
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** real data is almost never balanced — something dies, a sample is lost, a site is unreachable. The point of today was not that imbalance is fatal; it is that imbalance makes you *choose*, and you should know which choice you made and why.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework for this session. **Homework 4, Two-Way ANOVA**, covers it and is posted with **Two-Way ANOVA Redux**.

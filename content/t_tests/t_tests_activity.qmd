@@ -1,0 +1,410 @@
+---
+order: 6
+week: 4
+title: "Activity: T-Tests: One, Two, Paired"
+subtitle: "Comparing means"
+description: "Hands-on activity: exploratory plots, then one-sample (two- and one-tailed), two-sample, and paired t-tests on the pine needle data the class collected — with questions, predictions, hypotheses, degrees of freedom, and interpretation written out by hand."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 6: T-Tests: One, Two, Paired
+
+### Today's Objectives
+
+1.  **Average away pseudoreplication** so that each tree side is one data point, and see what it does to the standard errors
+2.  Say where **degrees of freedom** come from for each kind of t-test
+3.  Run and read a **one-sample** t-test, two-tailed and one-tailed, and say when a one-tailed test is honest
+4.  Check the **assumptions**: normality (Shapiro-Wilk) and equal variances (Levene)
+5.  Run a **two-sample** t-test, choose between **Student's and Welch's**, and report it
+6.  Run a **paired** t-test and show it is a one-sample test on the **differences**
+7.  Write the **question, prediction, H~0~, H~a~ and α** before running any test
+8.  Write a results sentence with `t(df)` and p
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/06_t_tests.R){.btn .btn-primary download="06_t_tests.R"} [📥 Data (.csv)](data/pine_data.csv){.btn .btn-primary download="pine_data.csv"} [📥 Data (.xlsx)](data/pine_data.xlsx){.btn .btn-primary download="pine_data.xlsx"} [📥 Tools script (.R)](themes_functions/r_themes_and_functions.R){.btn .btn-primary download="r_themes_and_functions.R"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/06_t_tests.R`, and the `.csv` in your `data/` folder.
+-   Make a new folder called **`themes_functions`** next to your `.Rproj` file and save the tools script in it, so the path is `themes_functions/r_themes_and_functions.R`. It is a *different* folder from `scripts/`: `scripts/` holds the code **you** write, `themes_functions/` holds tools you `source()` and do not edit. One `source()` line gives you `theme_regular()` (the publication theme) and `summary_stats()` (`n`, mean, sd, se and a 95% CI).
+-   Install anything you are missing first: `install.packages(c("janitor", "car"))`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries, the `source()` line and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the pine needles, following the **Swap:** line.
+-   **Section 1 is written for you**: the data read and the two plots of the raw needles. You run it and read it.
+-   The **Q** prompts are **things to think about**: write your question, prediction and hypotheses on paper or talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|------------------------------------------|---------------|-------------:|
+| 1 · The data and pseudoreplication | 1–3 | 25 |
+| 2 · One-sample t-test | 4–5 | 20 |
+| 3 · Two-sample t-test | 6–7 | 25 |
+| 4 · Paired t-test | 8 | 25 |
+| Run the whole script, check, hand in | all | 10 |
+
+Behind? Skip the ✏️ discussion questions and the 🚀 early-finisher boxes and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today: `theme_regular()` is the only styling. The goal is to **read** them.
+
+::: callout-important
+## Column names in `pine_data.csv` / `pine_data.xlsx`
+
+Both files hold the **same six columns, with exactly these names**. R is case-sensitive, so `Needle_Length` or `needle_length` will not work:
+
+| Column | What it is |
+|:-----------------|:-----------------------------------------------------|
+| `source_file` | the raw team file the row came from |
+| `team` | field team — one team = **one tree** |
+| `replicate` | needle number within a tree side (1-8) |
+| `side` | sun exposure — `"shady"` or `"sunny"` |
+| `needle_length_mm` | needle length, millimetres |
+| `needle_width_mm` | needle width, millimetres |
+
+After you run Section 1, click `pine_df` in the **Variables** pane in Positron and check the names on your screen against this table.
+:::
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Last session you met probability and inference: a sample statistic, its standard error, and what a p-value is. Today you use them. You will ask whether the pine needles on the shady side of a tree differ from a known length (one-sample), from the sunny side (two-sample), and from the sunny side of **the same tree** (paired), and see that the third question is the sharpest.
+
+| Question | Test | n counts | df |
+|-----------------------|---------------------|-----------------|:-------------:|
+| Is one group's mean a fixed number? | one-sample | trees in the one group | n − 1 = **3** |
+| Do two independent groups differ? | two-sample (Student) | trees in both groups | n~1~ + n~2~ − 2 = **6** |
+| Same, unequal variances | Welch | both groups, penalised | Welch–Satterthwaite ≈ **5.66** |
+| Do two measures on the same subject differ? | paired | **differences** | n~pairs~ − 1 = **3** |
+
+::: callout-important
+## Degrees of freedom: read this before Sections 4, 6 and 8
+
+**df = the number of values free to vary once you have estimated a mean.** You lose one df for every mean you estimate. Our data is **4 trees, one shady side and one sunny side each**, so n is always *trees*, never needles.
+
+Check the `df =` line in every bit of `t.test()` output below against the table above. If it does not match, you ran a different test than you thought you did.
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — The data and pseudoreplication *(after lecture Part 1)*
+
+# Section 1 · The data and the raw needles
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(tidyverse)
+library(janitor)   # round_half_up(), used inside summary_stats()
+library(car)       # leveneTest()
+
+# theme_regular() and summary_stats() live in this tools script
+source("themes_functions/r_themes_and_functions.R")
+```
+
+``` r
+# ---- 1 The data and the raw needles ----------------------
+pine_df <- read_csv("data/pine_data.csv")
+
+# every needle we measured: 64 rows
+raw_box_plot <- pine_df %>%
+  ggplot(aes(side, needle_length_mm)) +
+  geom_boxplot() +
+  geom_point(position = position_jitter(width = 0.08)) +
+  theme_regular(base_size = 10)
+
+raw_box_plot
+
+# mean +/- SE of all 64 needles: n = 32 per side is fake
+raw_mean_se_plot <- pine_df %>%
+  ggplot(aes(side, needle_length_mm)) +
+  stat_summary(fun = mean, geom = "point") +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2) +
+  theme_regular(base_size = 10)
+
+raw_mean_se_plot
+```
+
+> ⚠️ **Watch out!** `source()` needs the path to be right. If R says *cannot open file*, check that the folder is called `themes_functions`, spelled exactly that way, and sits next to your `.Rproj` file.
+
+> 💡 **Why `position_jitter()`?** 32 needles land on a single x value, so a plain `geom_point()` would stack them into a line and hide the duplicates. Jitter nudges them sideways so you can see how many there are.
+
+> ⚠️ **Watch out — those error bars are a lie.** They are computed as SD / √n with **n = 32** per side. But we did not measure 32 independent things. We measured **4 trees**, eight needles each. The 32 is fake, so the precision is fake. Hold this picture in your head: we fix it next and then plot it again.
+
+# Section 2 · Average away pseudoreplication
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 Average away pseudoreplication --------------------
+p_df <- pine_df %>%
+  group_by(team, side) %>%
+  summarise(needle_length_mm = mean(needle_length_mm, na.rm = TRUE),
+            .groups = "drop")
+
+p_df
+
+summary_stats(p_df$needle_length_mm)                 # all 8 tree sides together
+
+p_df %>% group_by(side) %>% reframe(summary_stats(needle_length_mm))
+```
+
+The 8 needles from one side of one tree are **pseudoreplicates**: not 8 independent measurements, but 8 looks at the same tree side. Averaging them makes each tree side **one** data point. 64 rows became 8. That is not data loss, it is the correct sample size.
+
+`summary_stats()` is the function you `source()`d. It hands back a whole **row** (six columns at once), so it needs `reframe()` rather than `summarize()`, which wants one value per group.
+
+✏️ **Q1:** What is our true sample unit here: needles? branches? trees? tree sides? Why does that matter for the rest of today?
+
+# Section 3 · The same plots after averaging
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 The same plots after averaging --------------------
+box_plot <- p_df %>%
+  ggplot(aes(side, needle_length_mm)) +
+  geom_boxplot() +
+  geom_point() +
+  theme_regular(base_size = 10)
+
+box_plot
+
+mean_se_plot <- p_df %>%
+  ggplot(aes(side, needle_length_mm)) +
+  stat_summary(fun = mean, geom = "point") +
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.2) +
+  theme_regular(base_size = 10)
+
+mean_se_plot
+
+slope_plot <- p_df %>%
+  ggplot(aes(side, needle_length_mm, group = team)) +
+  geom_line() +
+  geom_point() +
+  theme_regular(base_size = 10)
+
+slope_plot
+```
+
+Exactly the same plots as Section 1; the only thing that changed is `pine_df` became `p_df`. No jitter is needed now: four points per side. The `slope_plot` draws **one line per tree**, joining its shady and sunny sides. Remember it for Section 8.
+
+✏️ **Q2:** Compare `raw_mean_se_plot` to `mean_se_plot`. Which one *looks* like stronger evidence? Which one is honest? Explain in one sentence why the raw version was not actually more precise.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — One-sample t-test *(after lecture Parts 2–4)*
+
+# Section 4 · One-sample t-test, two-tailed
+
+A one-sample t-test compares **one group's mean to a fixed number**, not to another group. Here: is the mean needle length on the **shady** side different from the 15 mm reported for this species?
+
+✏️ **Q3:** Before you run anything, write the question, your prediction (and the biology behind it), H~0~, H~a~ and α for the one-sample test.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 One-sample t-test, two-tailed ---------------------
+shady_df <- p_df %>% filter(side == "shady")
+
+qqnorm(shady_df$needle_length_mm)
+qqline(shady_df$needle_length_mm)
+
+shapiro.test(shady_df$needle_length_mm)
+
+one_sample_model <- t.test(shady_df$needle_length_mm, mu = 15)
+
+one_sample_model
+```
+
+✏️ **Q4:** Why do we check the **shady side on its own** rather than `p_df$needle_length_mm` (both sides pooled)? What would pooling two groups with different means do to the shape of the distribution?
+
+# Section 5 · One-tailed, and the wrong tail
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 One-tailed, and the wrong tail --------------------
+one_tailed_model <- t.test(shady_df$needle_length_mm, mu = 15,
+                           alternative = "less")
+
+one_tailed_model
+
+qt(0.975, df = 3)   # two-tailed, 2.5% in each tail
+qt(0.95,  df = 3)   # one-tailed, 5% in one tail
+
+# point it the wrong way on purpose
+t.test(shady_df$needle_length_mm, mu = 15, alternative = "greater")
+```
+
+Your prediction in Q3 probably had a **direction**: shady needles are *shorter* than 15 mm. If you committed to that direction **before** collecting data, you can put all 5% of α into one tail, and `alternative` is the only thing that changes. The `qt()` lines show why the one-tailed p is smaller: the critical value at df = 3 is lower.
+
+✏️ **Q5:** The last line points the test the wrong way. Same data, same t: what is the p-value now? What does that tell you about *when* you are allowed to choose the tail?
+
+> ⚠️ **Watch out!** Choosing the tail **after** looking at your means is not a one-tailed test. It is a two-tailed test with the p-value secretly halved, and it is one of the most common ways people accidentally cheat. Pick the direction from the biology, before you collect data, or use two-tailed.
+
+::: callout-tip
+**🚀 If you finish early:** A one-tailed test is defensible when a result in the opposite direction would lead to the **same action** as no result at all: a drug that harms patients and a drug that does nothing are both "do not approve." For our pine needles, are "sunny is longer" *and* "shady is longer" both interesting biology? So which should we use?
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Two-sample t-test *(after lecture Part 5)*
+
+# Section 6 · Two-sample assumptions
+
+A two-sample t-test compares the means of **two independent groups**: here, needle length on the sunny side versus the shady side.
+
+✏️ **Q6:** Write the question, prediction, H~0~ and H~a~ for the two-sample test. Is your H~a~ directional, or just "they differ"? Which one does `t.test()` run by default?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 Two-sample assumptions ----------------------------
+p_df %>%
+  group_by(side) %>%
+  summarize(
+    shapiro_p = shapiro.test(needle_length_mm)$p.value,
+    .groups = "drop")
+
+leveneTest(needle_length_mm ~ factor(side), data = p_df)
+```
+
+> ⚠️ **Watch out!** With n = 4, Shapiro-Wilk has almost no power: it will pass nearly anything. A high p-value is not evidence that the data are normal; it is evidence that we do not have enough data to tell. Run it, report it, but lean on the design and the biology.
+
+✏️ **Q7:** What is the null hypothesis of Shapiro-Wilk and of Levene's test? Do you *want* a significant result from them? Based on your p-values, should you use Student's or Welch's t-test?
+
+# Section 7 · Two-sample t-test and Welch
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 7 Two-sample t-test and Welch -----------------------
+two_sample_model <- t.test(needle_length_mm ~ side, data = p_df,
+                           var.equal = TRUE)
+
+two_sample_model
+
+welch_model <- t.test(needle_length_mm ~ side, data = p_df,
+                      var.equal = FALSE)
+
+welch_model
+```
+
+✏️ **Q8:** Write the result the way it would appear in a paper, e.g. "A two-tailed, two-sample t-test at α = 0.05 showed ... , t(df) = ..., p = ...". The number in parentheses after **t** is the degrees of freedom: always report it.
+
+::: callout-tip
+**🚀 If you finish early: compute the t-statistic by hand** and confirm it matches `t.test()`:
+
+$$t = \frac{\bar{x}_1 - \bar{x}_2}{S_p\sqrt{\frac{1}{n_1} + \frac{1}{n_2}}}$$
+
+``` r
+sunny_df <- p_df %>% filter(side == "sunny")   # shady_df is from Section 4
+
+n1 <- length(shady_df$needle_length_mm)
+n2 <- length(sunny_df$needle_length_mm)
+s1 <- sd(shady_df$needle_length_mm)
+s2 <- sd(sunny_df$needle_length_mm)
+
+sp <- sqrt(((n1 - 1) * s1^2 + (n2 - 1) * s2^2) / (n1 + n2 - 2))
+
+(mean(shady_df$needle_length_mm) - mean(sunny_df$needle_length_mm)) /
+  (sp * sqrt(1/n1 + 1/n2))
+```
+
+Look at the denominator of `sp`: `n1 + n2 - 2`. That **is** the degrees of freedom. df is not a rule to memorise: it is whatever you divided by.
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 4 — Paired t-test *(after lecture Parts 6–7)*
+
+# Section 8 · Paired t-test
+
+A paired t-test compares two measurements taken from the **same** subject: here, the sunny side and the shady side of the *same* tree. It uses the **differences** between pairs as the data, so H~0~ and H~a~ are now about **one number**: the mean difference.
+
+✏️ **Q9:** Write the question, H~0~ and H~a~ for the paired test. What is the parameter now: a mean of what?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 8 Paired t-test -------------------------------------
+# t.test() needs the two sides side by side, one row per tree
+p_wide_df <- p_df %>%
+  pivot_wider(names_from = side, values_from = needle_length_mm)
+
+p_wide_df
+
+paired_model <- t.test(p_wide_df$shady, p_wide_df$sunny, paired = TRUE)
+
+paired_model
+
+# same data, two different answers
+two_sample_model$p.value
+paired_model$p.value
+
+# a paired test IS a one-sample test on the differences
+diff_df <- p_wide_df %>%
+  mutate(difference = sunny - shady)
+
+diff_df
+
+diff_model <- t.test(diff_df$difference, mu = 0)
+
+diff_model
+```
+
+> ⚠️ **Watch out — order matters for the sign.** `t.test(shady, sunny, paired = TRUE)` computes **shady − sunny**. Swap the two and `t` flips sign. The p-value is identical, but the direction you report is backwards. Always write down which way you subtracted.
+
+✏️ **Q10:** Both tests used the **same 8 numbers** and both estimated the **same difference in means**. So why are the p-values so different? (Think about where tree-to-tree variation ends up in each test.)
+
+::: callout-tip
+**🚀 If you finish early:** The shady side "controls for" everything about that particular tree: its genetics, its soil, its water, its team's measuring technique. Subtracting removes all of it at once. Which assumption from Section 6 does this design let you stop worrying about? And which variable's normality should you now be checking?
+:::
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] `source()` a tools script and use `theme_regular()` and `summary_stats()`
+- [ ] Average away pseudoreplication before you analyse anything, and say what it does to the standard errors
+- [ ] Write the question, the prediction, H~0~, H~a~ and α *before* running a test
+- [ ] Make a boxplot with the data in front of it, and a mean ± SE plot
+- [ ] Check normality with Shapiro-Wilk and equal variances with Levene's test
+- [ ] Run and interpret a one-sample t-test, two-tailed and one-tailed, and say when a one-tailed test is honest
+- [ ] Choose between the standard and Welch's two-sample t-test, and say why
+- [ ] Run and interpret a paired t-test, and explain why it is often more powerful
+- [ ] Show that a paired t-test is a one-sample t-test on the differences against 0
+- [ ] Say where the df comes from for a one-sample, two-sample, Welch's, and paired t-test
+- [ ] Write a properly formatted results sentence, with `t(df)`, for each test
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** A t-test is only as honest as its sample size. Count the **independent** units (trees, not needles), and let the design (paired or not) decide where the variation goes.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework for this session. **Homework 2, Comparing Two Groups**, covers it and is posted with **Non-Parametric T-Tests**.

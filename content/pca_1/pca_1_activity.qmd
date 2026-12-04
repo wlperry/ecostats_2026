@@ -1,0 +1,254 @@
+---
+order: 19
+week: 13
+title: "Activity: PCA 1 · Introduction to PCA"
+subtitle: "Look at the data, then run the PCA"
+description: "Hands-on activity: read and clean the data, look at the spread with skim() and the correlations with GGally::ggpairs(), then run prcomp() with center and scale. and read its summary, loadings and scores. Red crabs first (two variables), then cobra lilies in 3-D and with all ten traits."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 19: PCA 1 · Introduction to PCA
+
+### Today's Objectives
+
+1.  Read in a dataset, clean its names, and pull out the **numeric** columns
+2.  Use `skim()` to see the **spread** of each variable, and say what scaling will do to it
+3.  Use `ggpairs()` to see which variables are **correlated**, which is what PCA collapses
+4.  Run `prcomp()` with `center = TRUE, scale. = TRUE` and read its **summary**, **loadings** and **scores**
+5.  Run a PCA on many variables and read a scree plot and a biplot
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/19_pca_1.R){.btn .btn-primary download="19_pca_1.R"} [📥 Red crab data](data/crab_burrows.csv){.btn .btn-primary download="crab_burrows.csv"} [📥 Cobra lily data](data/darlingtonia.csv){.btn .btn-primary download="darlingtonia.csv"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/19_pca_1.R`, and both `.csv` files in your `data/` folder.
+-   Keep `darlingtonia.csv`: it is next week's dataset too.
+-   Install anything you are missing first: `install.packages(c("skimr", "GGally"))`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data reads written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using today's data.
+-   **Section 6 has no code on this page.** By then you will have run a PCA twice, so you run the last one yourself.
+-   The **Q** prompts are **things to think about**, not homework. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Two variables | 1–3 | 40 |
+| 2 · Three dimensions, then ten | 4–6 | 65 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**. Press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today: no labels, colours or themes. The goal is to **read** them.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Every model from week 6 to week 12 had **one** response variable. Today there are many at once. Every PCA today follows the same four steps:
+
+1.  **Read and clean**: `read_csv()` then `clean_names()`
+2.  **Keep the numbers**: PCA cannot use a text column like `site`
+3.  **Look**: `skim()` for the spread, `ggpairs()` for the correlations
+4.  **Run it**: `prcomp(x, center = TRUE, scale. = TRUE)`
+
+|  | Dataset | What it is for |
+|------------------|-----------------------------|-------------------------|
+| **Red crabs** | 10 quadrats, 2 variables | small enough to see exactly what PCA does |
+| **Cobra lilies** | 87 plants, 10 traits | a real PCA; all of next week |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Two variables *(after lecture Part 5)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(janitor)      # clean_names()
+library(skimr)        # skim()
+library(GGally)       # ggpairs()
+library(plotly)       # plot_ly() for the 3-D plot
+library(tidyverse)
+
+options(scipen = 999)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+# Red crabs: Quinn & Keough use the 10 quadrats from site LS
+crabs <- read_csv("data/crab_burrows.csv") %>%
+  clean_names() %>%
+  filter(site == "LS")
+
+# Cobra lilies: 87 plants, 4 sites, 10 traits
+darlingtonia <- read_csv("data/darlingtonia.csv") %>%
+  clean_names()
+```
+
+`clean_names()` turns the crab file's `TOTMASS` and `BURROWS` into `totmass` and `burrows`. `totmass` is the total crab biomass in a quadrat (kg) and `burrows` the number of burrows.
+
+# Section 2 · Look at the crabs
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 Look at the crabs ---------------------------------
+crab_num <- crabs %>%
+  select(totmass, burrows)
+
+skim(crab_num)
+
+ggpairs(crab_num)
+```
+
+`crabs` also has `site` (text) and `quadnum` (a quadrat number, not a measurement), so we keep just the two measurements. `ggpairs()` draws every pair of variables: scatterplots below the diagonal, each variable's distribution on it, and the correlation above it.
+
+✏️ **Q1:** From `skim()`, what is the SD of `totmass` and of `burrows`? About how many times bigger is one than the other?
+
+✏️ **Q2:** From `ggpairs()`, what is the correlation? Do the two variables carry mostly the **same** information, or different information?
+
+# Section 3 · PCA on the crabs
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 PCA on the crabs ----------------------------------
+crab_pca <- prcomp(crab_num, center = TRUE, scale. = TRUE)
+
+summary(crab_pca)
+
+# loadings: the recipe for each new axis
+crab_pca$rotation
+
+# scores: each quadrat on the new axes
+head(crab_pca$x)
+
+ggplot(as_tibble(crab_pca$x), aes(x = PC1, y = PC2)) +
+  geom_point() +
+  coord_equal()
+```
+
+::: callout-note
+## What `center` and `scale.` do
+
+-   **`center = TRUE`** subtracts each variable's mean, so the new axes pass through the middle of the cloud. PCA is about spread **around the mean**, so you always center. It is the default.
+-   **`scale. = TRUE`** divides each variable by its SD, so every variable has SD 1 and gets an **equal vote**. It is **not** the default, so you have to ask for it. Without it, the variable with the biggest SD from `skim()` takes over.
+-   Together they are standardizing. `prcomp()` does it for you; there is no separate step. Note the **dot** in `scale.`.
+:::
+
+✏️ **Q3:** What share of the variance does PC1 carry? What is left for PC2?
+
+✏️ **Q4:** Both loadings are about 0.707, which is cos 45°, the angle the lecture's slider found. If both come out **negative** on your computer, is that wrong?
+
+✏️ **Q5:** Compare the scores plot with the scatterplot in `ggpairs()`. What did the PCA do to the ten quadrats?
+
+🚀 **If you finish early:** run `summary(prcomp(crab_num))`, **without** `scale. = TRUE`. How much does PC1 carry now, and which variable is it? Use your SDs from Q1 to explain why.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — Three dimensions, then ten *(after lecture Part 6)*
+
+# Section 4 · Look at the cobra lilies
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 Look at the cobra lilies --------------------------
+darl_numeric <- darlingtonia %>%
+  select(where(is.numeric))
+
+skim(darl_numeric)
+
+ggpairs(darl_numeric)
+```
+
+`select(where(is.numeric))` keeps every numeric column and drops `site`, without typing ten names. `ggpairs()` on ten traits is a 10 × 10 grid: make the Plots pane big, or click **Zoom**.
+
+✏️ **Q6:** Which trait has the largest SD, and which the smallest? What would happen to the smallest one in a PCA without `scale. = TRUE`?
+
+✏️ **Q7:** Find the strongest correlation in the grid. Which traits seem to move together as a group?
+
+# Section 5 · A 3-D cloud
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 A 3-D cloud ---------------------------------------
+plot_ly(darlingtonia, x = ~height, y = ~mouth_diam, z = ~tubemass_g,
+        type = "scatter3d", mode = "markers",
+        marker = list(size = 3))
+
+darl3 <- darlingtonia %>%
+  select(height, mouth_diam, tubemass_g)
+
+darl3_pca <- prcomp(darl3, center = TRUE, scale. = TRUE)
+
+summary(darl3_pca)
+screeplot(darl3_pca)
+biplot(darl3_pca)
+```
+
+The plot opens in the Viewer pane. **Drag it** to rotate the cloud. The `~` in `x = ~height` is plotly's way of saying "the column called height".
+
+✏️ **Q8:** Rotate the 3-D plot until the cloud looks as **thin** as it can. You are looking straight down PC1. Roughly what share of the variance did PC1 take?
+
+✏️ **Q9:** In the biplot, do all three arrows point the same way along PC1? What does that make PC1, biologically?
+
+# Section 6 · All ten traits *(you write this one)*
+
+No code here. Run a PCA on **all ten** cobra lily traits (`darl_numeric`), centered and scaled. Then:
+
+a.  print its `summary()`
+b.  draw a scree plot
+c.  draw a biplot
+
+Everything you need is in Sections 3 and 5.
+
+✏️ **Q10:** What percentage does PC1 carry now? How many components do you need to reach 80%?
+
+✏️ **Q11:** Compare with three traits in Section 5. Why does PC1 carry **less** with ten traits than with three?
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Read a file, `clean_names()`, and keep the numeric columns with `select(where(is.numeric))`
+- [ ] Read the spread of each variable from `skim()`, and say what `scale. = TRUE` will do to it
+- [ ] Read the correlations from `ggpairs()`, and say why correlated variables are what PCA needs
+- [ ] Run `prcomp(x, center = TRUE, scale. = TRUE)`, and say what each argument does
+- [ ] Read `summary()`, `$rotation` and `$x`
+- [ ] Read a scree plot and a biplot
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** PCA is a rotation. It does not change the data; it turns the axes so the first one carries as much variance as possible.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework this week. Homework 8, on PCA, is posted with **week 14**, and it covers both weeks.

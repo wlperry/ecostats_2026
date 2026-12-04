@@ -1,0 +1,231 @@
+---
+order: 17
+week: 11
+title: "Activity: Model Selection and AIC"
+subtitle: "Five hypotheses about ant richness, ranked"
+description: "Hands-on activity: compute AIC by hand from the log-likelihood, see why AICc matters with 22 sites, write a candidate set of Poisson GLMs for New England ant species richness, rank them with an AICc table, read Δ and Akaike weights, spot an uninformative interaction, compare AIC with a likelihood-ratio test, check the top model, and report it."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 17: Model Selection and AIC
+
+### Today's Objectives
+
+1.  Compute AIC **by hand** from `logLik()`, and say what each half of the formula does
+2.  Say when **AICc** is needed, and see it change a ranking's margins
+3.  Write a **candidate set** of models, one per hypothesis, before fitting
+4.  Read an AICc table: **Δ**, **Akaike weights** and evidence ratios
+5.  Spot an **uninformative** parameter, and compare AIC with a likelihood-ratio test
+6.  Check the top model and **report** the result
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/17_model_selection.R){.btn .btn-primary download="17_model_selection.R"} [📥 Ant data](data/gotelli_ant_species.csv){.btn .btn-primary download="gotelli_ant_species.csv"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/17_model_selection.R`, and the `.csv` in your `data/` folder.
+-   Install anything you are missing first: `install.packages(c("AICcmodavg", "performance"))`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using today's data.
+-   **Section 6 has no code on this page.** By then you will have fitted and read these models, so you write the last part yourself.
+-   The **Q** prompts are **things to think about**, not homework. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Likelihood and AIC | 1–2 | 30 |
+| 2 · The candidate set | 3–5 | 45 |
+| 3 · Report it | 6 | 30 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**. Press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today: no labels, colours or themes. The goal is to **read** them.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+In the GLM activity you fitted ant species richness against latitude with a Poisson GLM. But the same file also has **elevation**, and there is more than one plausible story: richness could fall with latitude, with elevation, with both, or with both in a way that depends on each other. Today you write those stories down as models and let the data **rank** them.
+
+| Model | Formula | The idea |
+|------------------|-----------------------------|-------------------------|
+| null | `n_ant_species ~ 1` | neither matters |
+| latitude | `~ latitude` | colder, shorter seasons to the north |
+| elevation | `~ elevation_m` | colder, shorter seasons uphill |
+| additive | `~ latitude + elevation_m` | both, independently |
+| interaction | `~ latitude * elevation_m` | the elevation effect depends on latitude |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Likelihood and AIC *(after lecture Part 2)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(AICcmodavg)   # aictab()
+library(performance)  # check_overdispersion()
+library(tidyverse)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+# Gotelli & Ellison: ant species in 22 New England forests
+ant_df <- read_csv("data/gotelli_ant_species.csv")
+
+ggplot(ant_df, aes(x = latitude, y = n_ant_species)) +
+  geom_point()
+
+ggplot(ant_df, aes(x = elevation_m, y = n_ant_species)) +
+  geom_point()
+```
+
+✏️ **Q1:** Before you fit anything: write one sentence of biology for why ant richness might fall with **latitude**, and one for **elevation**. Each sentence is a hypothesis, and each becomes a model in the table above.
+
+# Section 2 · AIC by hand
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 AIC by hand ---------------------------------------
+add_model <- glm(n_ant_species ~ latitude + elevation_m,
+                 family = poisson, data = ant_df)
+
+logLik(add_model)
+
+LL <- as.numeric(logLik(add_model))
+K  <- attr(logLik(add_model), "df")
+n  <- nrow(ant_df)
+
+-2 * LL + 2 * K                          # AIC by hand
+AIC(add_model)                           # R's AIC
+
+-2 * LL + 2 * K + (2 * K * (K + 1)) / (n - K - 1)   # AICc by hand
+AICc(add_model)                          # from AICcmodavg
+```
+
+✏️ **Q2:** AIC = −2 log *L* + 2*K*. Which half rewards **fit** and which half charges for **complexity**? What is *K* for this model, and why is there no residual σ in it, as there would be for `lm()`?
+
+✏️ **Q3:** There are only 22 sites. Why does AICc matter here, and does its extra penalty hit a model with **more** parameters harder or softer?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — The candidate set *(after lecture Part 3)*
+
+# Section 3 · Fit the candidate set and rank it
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 Fit the candidate set and rank it -----------------
+ant_mods <- list(
+  null        = glm(n_ant_species ~ 1, family = poisson, data = ant_df),
+  latitude    = glm(n_ant_species ~ latitude, family = poisson, data = ant_df),
+  elevation   = glm(n_ant_species ~ elevation_m, family = poisson, data = ant_df),
+  additive    = glm(n_ant_species ~ latitude + elevation_m,
+                    family = poisson, data = ant_df),
+  interaction = glm(n_ant_species ~ latitude * elevation_m,
+                    family = poisson, data = ant_df)
+)
+
+sapply(ant_mods, nobs)       # every model must use the same 22 rows
+
+aictab(ant_mods, modnames = names(ant_mods))                      # AICc
+aictab(ant_mods, modnames = names(ant_mods), second.ord = FALSE)  # plain AIC
+```
+
+✏️ **Q4:** Which model is best supported? What is its Akaike weight, and what does that number mean **in words**?
+
+# Section 4 · Two close models
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 Two close models ----------------------------------
+# how much did the interaction improve the fit?
+logLik(ant_mods$interaction) - logLik(ant_mods$additive)
+
+# the likelihood-ratio test of the same two (nested) models
+anova(ant_mods$additive, ant_mods$interaction, test = "Chisq")
+```
+
+✏️ **Q5:** The interaction model has **one** more parameter than the additive one. How much did it improve the log-likelihood? Is the interaction a **pretending variable** (Arnold 2010)?
+
+✏️ **Q6:** Do AIC and the likelihood-ratio test agree about the interaction? What different **question** does each one answer?
+
+✏️ **Q7:** Why must every model use the **same 22 rows** and the **same response**? What would go wrong if you put `lm(log(n_ant_species) ~ latitude)` into this table?
+
+# Section 5 · Check the top model
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 Check the top model -------------------------------
+check_overdispersion(ant_mods$additive)
+
+summary(ant_mods$additive)
+```
+
+✏️ **Q8:** Assumptions: AIC picks the best model **in the set**, even if every model in it is bad. Is the top model's dispersion acceptable for a Poisson? What would you do if it were not? (Think back to the GLM session.)
+
+✏️ **Q9:** A classmate fits every possible model with `dredge()` and reports the one with the lowest AIC. Why is that not the same as what you did today?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Report it *(after lecture Part 4)*
+
+# Section 6 · Report the result *(you write this one)*
+
+No code on this page. In your script:
+
+a.  Pull the coefficients of the top model with `coef()`.
+b.  Turn the latitude slope into a **percentage change in species per degree** north: (*e*^β^ − 1) × 100.
+c.  Do the same for elevation, per **100 m** (multiply the slope by 100 first).
+d.  Get 95% CIs with `confint()` and convert them the same way.
+
+✏️ **Q10:** Write the result as you would in a paper: how many candidate models, the best one and its weight, the Δ to the next, and the effect of latitude and of elevation as percentage changes with CIs.
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Compute AIC and AICc by hand from `logLik()` and *K*
+- [ ] Write a candidate set from hypotheses, **before** fitting
+- [ ] Fit a list of models on the same rows and rank them with `aictab()`
+- [ ] Read Δ, Akaike weights and an evidence ratio
+- [ ] Spot an uninformative parameter, and say how AIC and a likelihood-ratio test differ
+- [ ] Check the top model, and report a model selection
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** AIC does not tell you whether a model is true. It tells you which of the models **you wrote down** the data support best, and by how much.
+
+------------------------------------------------------------------------
+
+# Homework
+
+[**Homework 6 — Generalized Linear Models**](../../homeworks/glm_homework/glm_homework.qmd) is posted with this session. It covers the GLM and model selection sessions: its Q6 compares the Poisson and negative binomial models with AIC.

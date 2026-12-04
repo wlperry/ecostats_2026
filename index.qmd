@@ -1,0 +1,64 @@
+---
+title: "UMD Biostatistics 2026: Schedule"
+execute:
+  freeze: false
+---
+
+  
+```{r}
+#| label: schedule-table
+#| echo: false
+#| output: asis
+
+if (!requireNamespace("yaml", quietly = TRUE)) {
+  install.packages("yaml")
+}
+library(yaml)
+
+schedule <- yaml::read_yaml("_schedule.yml")
+`%||%` <- function(x, y) if (is.null(x)) y else x
+
+# one pill per link; raw HTML is not rewritten by Quarto, so .qmd -> .html here
+link_types <- list(
+  lecture  = list(label = "Lecture",   class = "pill-lecture"),
+  activity = list(label = "Activity",  class = "pill-activity"),
+  homework = list(label = "Homework",  class = "pill-homework"),
+  vignette = list(label = "Vignette",  class = "pill-vignette")
+)
+
+html_escape <- function(x) {
+  x <- gsub("&", "&amp;", x, fixed = TRUE)
+  x <- gsub("<", "&lt;", x, fixed = TRUE)
+  gsub(">", "&gt;", x, fixed = TRUE)
+}
+
+out <- c('<div class="sched">')
+for (wk in schedule$weeks) {
+  out <- c(out, '<div class="sched-week">')
+  out <- c(out, sprintf(
+    '<h3 class="sched-week-title"><span class="sched-wk">Week %s</span><span>%s</span></h3>',
+    wk$week, html_escape(wk$title %||% "")))
+  if (nzchar(wk$note %||% "")) {
+    out <- c(out, sprintf('<p class="sched-note">%s</p>', html_escape(wk$note)))
+  }
+  out <- c(out, '<ul class="sched-list">')
+  for (mod in wk$modules) {
+    pills <- character()
+    for (key in names(link_types)) {
+      # a key may hold one path or a list of paths (e.g. two vignettes)
+      for (path in unlist(mod[[key]])) {
+        info <- link_types[[key]]
+        href <- sub("\\.qmd$", ".html", path)
+        pills <- c(pills, sprintf('<a class="pill %s" href="%s" target="_blank" rel="noopener">%s</a>',
+                                  info$class, href, info$label))
+      }
+    }
+    out <- c(out, sprintf(
+      '<li class="sched-mod"><span class="sched-num">%s</span><span class="sched-topic">%s</span><span class="sched-links">%s</span></li>',
+      mod$number, html_escape(mod$topic %||% ""), paste(pills, collapse = " ")))
+  }
+  out <- c(out, '</ul>', '</div>')
+}
+out <- c(out, '</div>')
+cat(out, sep = "\n")
+```

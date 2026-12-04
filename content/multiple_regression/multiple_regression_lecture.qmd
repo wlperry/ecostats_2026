@@ -1,0 +1,1664 @@
+---
+metadata-files:
+  - ../../_templates/_lectures.yml
+title: "Lecture: Multiple Regression"
+subtitle: "Several predictors"
+description: "Multiple regression on Loyn's Victorian forest-bird dataset: partial regression slopes built by hand and read out loud, partial regression plots, partial R² with sensemakr, the ANOVA partition, assumptions and diagnostics, collinearity, interactions, categorical predictors as factors with a chosen reference level, model comparison with AIC, ranking predictor importance, and how sensitive a partial slope is to a variable nobody measured."
+categories: [Regression]
+order: 11
+week: 7
+author: "Bill Perry"
+
+format:
+  html:
+    downloads: [docx]
+  revealjs:
+    output-ext: "slides.html"
+  docx:
+    reference-doc: ../../ms_templates/custom-reference-compact.docx
+    fig-width: 2.5
+    fig-height: 2.5
+    fig-dpi: 300
+    dpi: 300            # tell Pandoc the real render dpi so it sizes figures correctly
+execute:
+  echo: true
+---
+
+```{r multiple-regression-01}
+#| include: false
+#| message: false
+#| warning: false
+library(plotly)
+library(knitr)
+library(patchwork)
+library(car)
+library(sensemakr)
+library(tidyverse)
+
+# ---- Loyn's Victorian forest-bird patches, read once and reused all lecture ----
+bird_df <- read_csv("data/loyn_birds.csv", show_col_types = FALSE) %>%
+  mutate(
+    log_area        = log10(area_ha),
+    log_dist        = log10(dist_m),
+    log_dist_larger = log10(dist_larger_m)
+  )
+
+# ---- numbers quoted in the text below, computed once so the prose cannot drift ----
+alone <- function(v) {
+  m <- lm(reformulate(v, "abundance"), data = bird_df)
+  c(slope = unname(coef(m)[2]), p = summary(m)$coefficients[2, 4])
+}
+a_area  <- alone("log_area")
+a_graze <- alone("grazing")
+a_year  <- alone("year_isolated")
+a_alt   <- alone("altitude_m")
+
+full_model <- lm(abundance ~ log_area + log_dist + log_dist_larger +
+                   year_isolated + grazing + altitude_m, data = bird_df)
+full_sum <- summary(full_model)
+b_area_full  <- full_sum$coefficients["log_area", 1]
+b_graze_full <- full_sum$coefficients["grazing", 1]
+p_graze_full <- full_sum$coefficients["grazing", 4]
+
+reduced_model <- lm(abundance ~ log_area + grazing, data = bird_df)
+red_sum <- summary(reduced_model)
+b_graze_red <- red_sum$coefficients["grazing", 1]
+
+# ---- a partial slope built by hand (Frisch–Waugh): remove grazing from both, regress what is left ----
+abund_resid <- residuals(lm(abundance ~ grazing, data = bird_df))
+area_resid  <- residuals(lm(log_area ~ grazing, data = bird_df))
+fwl_slope   <- unname(coef(lm(abund_resid ~ area_resid))[2])
+fwl_r2      <- cor(abund_resid, area_resid)^2
+ci_red      <- confint(reduced_model)
+
+# ---- sensemakr partial R2: the share of what the OTHER predictors leave unexplained ----
+pr2_red  <- partial_r2(reduced_model)
+pr2_full <- partial_r2(full_model)
+
+# ---- sensemakr sensitivity of the area slope to a variable we did not measure ----
+area_sens <- sensemakr(reduced_model, treatment = "log_area",
+                       benchmark_covariates = "grazing", kd = 1)
+area_rv   <- robustness_value(reduced_model, covariates = "log_area", alpha = 1)
+area_rv05 <- robustness_value(reduced_model, covariates = "log_area", alpha = 0.05)
+area_bound <- area_sens$bounds
+
+anova_red <- Anova(reduced_model, type = "II")
+ss_res  <- sum(residuals(reduced_model)^2)
+ss_tot  <- sum((bird_df$abundance - mean(bird_df$abundance))^2)
+ss_reg  <- ss_tot - ss_res
+
+# ---- relative importance across every term of the full model (Part 9) ----
+anova_full  <- Anova(full_model, type = "II")
+ss_res_full <- sum(residuals(full_model)^2)
+importance_full <- tibble(
+  predictor = rownames(anova_full),
+  SS        = anova_full[, "Sum Sq"],
+  p         = anova_full[, "Pr(>F)"]
+) %>%
+  filter(predictor != "Residuals") %>%
+  mutate(
+    partial_r2 = unname(pr2_full[predictor]),
+    dR2        = SS / ss_tot
+  ) %>%
+  arrange(desc(partial_r2))
+shared_r2 <- full_sum$r.squared - sum(importance_full$dR2)
+
+std_model <- lm(abundance ~ log_area + grazing,
+                data = mutate(bird_df, across(c(abundance, log_area, grazing),
+                                              ~ as.numeric(scale(.)))))
+
+raw_area_model <- lm(abundance ~ area_ha, data = bird_df)
+log_area_model <- lm(abundance ~ log_area, data = bird_df)
+
+# small p-values must print as plain text inline, not knitr's LaTeX sci-notation
+fmt_p <- function(p, digits = 3) {
+  if (p < 0.001) formatC(p, format = "e", digits = 2) else formatC(p, format = "g", digits = digits)
+}
+```
+
+## Where We Left Off
+
+:::::: columns
+::: {.column width="60%"}
+Covered last time:
+
+- One continuous predictor, one continuous response
+- The **sums-of-squares partition**: $SS_{total} = SS_{regression} + SS_{residual}$
+- Mean squares, the F-ratio, and **t² = F**
+- The four assumptions, all checked on the **residuals**
+:::
+
+:::: {.column width="40%"}
+::: callout-note
+**✅ Key idea from last lecture**
+
+A simple regression has one predictor and one partition of variance. Today we add more predictors.
+
+The logic barely changes. The **bookkeeping** does — and so does what each slope means.
+:::
+::::
+::::::
+
+## Part 1 · Why Multiple Regression? {.divider}
+
+## Today's Objectives
+
+:::::: columns
+::: {.column width="60%"}
+The multiple linear regression model:
+
+- **Partial regression slopes**: what "holding the others constant" really does, and how to say one out loud
+- **Partial regression plots** and **partial R²** with `sensemakr`
+- Analysis of variance and the null hypotheses
+- Assumptions, diagnostics and collinearity
+- Interactions
+- **Factors, dummy variables, and choosing your reference level**
+- Model comparison and predictor importance
+
+[📥 Bird data](data/loyn_birds.csv){.btn .btn-primary download="loyn_birds.csv"} [📥 Script skeleton (.R)](scripts/11_multiple_regression.R){.btn .btn-primary download="11_multiple_regression.R"}
+:::
+
+:::: {.column width="40%"}
+::: callout-note
+**📖 Reading**
+
+Quinn & Keough, Ch. 6 — Multiple and Complex Regression.
+
+Whitlock & Schluter, Ch. 17; Gotelli & Ellison, Ch. 9.
+:::
+::::
+::::::
+
+## The Study · Birds in Fragmented Forest
+
+:::::: columns
+::: {.column width="52%"}
+Loyn (1987) surveyed **`r nrow(bird_df)` remnant forest patches** in Victoria, Australia, and counted the birds in each one. For every patch he also recorded six things that might explain the count.
+
+Small patches, isolated patches, recently cut-off patches and heavily grazed patches are all candidates — and they are not independent of each other.
+:::
+
+:::: {.column width="48%"}
+::: compact-table
+| Column          | What it is                         |
+|:----------------|:-----------------------------------|
+| `abundance`     | birds per patch (the response)     |
+| `area_ha`       | patch area                         |
+| `dist_m`        | distance to nearest patch          |
+| `dist_larger_m` | distance to nearest *larger* patch |
+| `year_isolated` | year the patch was cut off         |
+| `grazing`       | grazing intensity, 1–5             |
+| `altitude_m`    | elevation                          |
+:::
+::::
+::::::
+
+## Reading the Data In
+
+:::::: columns
+::: {.column width="55%"}
+```{r multiple-regression-02}
+bird_df <- read_csv("data/loyn_birds.csv") %>%
+  mutate(log_area        = log10(area_ha),
+         log_dist        = log10(dist_m),
+         log_dist_larger = log10(dist_larger_m))
+
+glimpse(bird_df)
+```
+:::
+
+:::: {.column width="45%"}
+The three area and distance columns are **logged on the way in**.
+
+That is not a stylistic choice — Part 4 shows what the raw scale does to the residuals, and it is the same failure you met in last week's homework.
+
+::: callout-note
+**`grazing_class`**
+
+The same grazing intensity as a **word** rather than a number. Part 7 is about what changes when you use it.
+:::
+::::
+::::::
+
+## When Do We Need More Than One Predictor?
+
+::::: columns
+::: {.column width="55%"}
+Bird abundance in a patch plausibly depends on **all six** of those predictors at once, and they are not independent of each other — small patches tend to be grazed harder, and isolated patches tend to be older.
+
+Fitting one predictor at a time cannot answer "does area matter *once grazing is accounted for*."
+
+- Predictors all continuous → **multiple regression**
+- A mix of continuous and categorical → still multiple regression, with dummy variables
+:::
+
+::: {.column width="45%"}
+|                   | Continuous X        | Categorical X      |
+|:------------------|:--------------------|:-------------------|
+| **Continuous Y**  | Regression          | ANOVA              |
+| **Categorical Y** | Logistic regression | Contingency tables |
+:::
+:::::
+
+## One Predictor at a Time
+
+:::::: columns
+::: {.column width="55%"}
+Start the way you would have last week — fit each predictor on its own.
+
+```{r multiple-regression-03}
+#| echo: false
+#| message: false
+one_at_a_time <- tibble(
+  predictor = c("log_area", "log_dist", "log_dist_larger",
+                "year_isolated", "grazing", "altitude_m")
+) %>%
+  rowwise() %>%
+  mutate(
+    slope = coef(lm(reformulate(predictor, "abundance"), bird_df))[2],
+    p     = summary(lm(reformulate(predictor, "abundance"), bird_df))$coefficients[2, 4]
+  ) %>%
+  ungroup() %>%
+  mutate(across(c(slope, p), ~ signif(.x, 3)))
+
+one_at_a_time
+```
+:::
+
+:::: {.column width="45%"}
+**Four of the six are significant on their own**, two of them overwhelmingly.
+
+Grazing has the most quotable effect: every extra step of grazing intensity costs about **`r abs(round(a_graze["slope"], 1))` birds**, at p = `r fmt_p(a_graze["p"])`. Area is the better-supported one — smaller p, more variance explained.
+
+::: callout-warning
+**⚠️ Hold that thought**
+
+Every one of these fits ignores the other five predictors entirely.
+:::
+::::
+::::::
+
+## 🗳️ DECIDE · Which Predictors Will Survive?
+
+::::::: columns
+:::: {.column width="60%"}
+We are about to put all six predictors into one model together.
+
+**What do you expect to happen?**
+
+**(a)** All four significant predictors stay significant — they were each real
+
+**(b)** Roughly the same four stay, but with smaller slopes
+
+**(c)** Only one or two survive, and at least one strong predictor becomes non-significant
+
+**(d)** Nothing survives — with six predictors and 56 patches there is not enough data
+
+::: callout-warning
+**✍️ Write your letter down, then vote.**
+:::
+::::
+
+:::: {.column width="40%"}
+::: callout-note
+**The question to ask**
+
+*How much of what grazing "explains" on its own is really being explained by patch area?*
+
+Small patches are grazed harder. Look back at the table — is grazing telling you something area was not already telling you?
+:::
+::::
+:::::::
+
+## From a Line to a (Hyper)plane
+
+::::: columns
+::: {.column width="35%"}
+With one predictor we fit a **line** through a scatterplot.
+
+With two, we fit a **plane** through a cloud — here, bird abundance over log patch area and grazing intensity.
+
+With three or more it is a **hyperplane**, which you cannot draw but can still fit.
+:::
+
+::: {.column width="65%"}
+```{r multiple-regression-04}
+#| echo: false
+#| message: false
+#| warning: false
+#| paged-print: false
+#| fig-alt: "Fitted regression plane for bird abundance over log patch area and grazing intensity: an interactive 3D scatterplot with a fitted mesh surface in HTML output, or a 2D heat map with contour lines and observed patches in docx and pptx output. Abundance rises with patch area and falls with grazing."
+plane_model <- lm(abundance ~ log_area + grazing, data = bird_df)
+
+grid <- expand.grid(
+  log_area = seq(min(bird_df$log_area), max(bird_df$log_area), length.out = 30),
+  grazing  = seq(min(bird_df$grazing),  max(bird_df$grazing),  length.out = 30)
+)
+grid$abundance <- predict(plane_model, newdata = grid)
+
+if (knitr::is_html_output()) {
+  plot_ly() %>%
+    add_trace(data = bird_df, x = ~log_area, y = ~grazing, z = ~abundance,
+              type = "scatter3d", mode = "markers",
+              marker = list(size = 4, color = "red"), name = "Patches") %>%
+    add_trace(data = grid, x = ~log_area, y = ~grazing, z = ~abundance,
+              type = "mesh3d", opacity = 0.5, name = "Fitted plane") %>%
+    layout(scene = list(xaxis = list(title = "log10 area"),
+                        yaxis = list(title = "Grazing"),
+                        zaxis = list(title = "Abundance")))
+} else {
+  ggplot() +
+    geom_tile(data = grid, aes(log_area, grazing, fill = abundance)) +
+    geom_contour(data = grid, aes(log_area, grazing, z = abundance),
+                 colour = "white", alpha = 0.5) +
+    geom_point(data = bird_df, aes(log_area, grazing), colour = "red", size = 1.5) +
+    scale_fill_viridis_c(name = "Fitted\nabundance") +
+    labs(x = "log10 patch area (ha)", y = "Grazing intensity") +
+    theme_minimal(base_size = 8)
+}
+```
+:::
+:::::
+
+## Part 2 · The Multiple Regression Model {.divider}
+
+## The Multiple Regression Model
+
+:::::: columns
+::: {.column width="55%"}
+For i = 1 to n observations and p predictors:
+
+$$y_i = \beta_0 + \beta_1 x_{i1} + \beta_2 x_{i2} + \dots + \beta_p x_{ip} + \epsilon_i$$
+
+- $y_i$ — the response for observation i
+- $\beta_0$ — the intercept, the mean of Y when **every** predictor is 0
+- $\beta_1 \dots \beta_p$ — the **partial** regression slopes
+- $\epsilon_i$ — the error, estimated by the residual $y_i - \hat{y}_i$
+:::
+
+:::: {.column width="45%"}
+::: callout-note
+**✅ Key idea — what "partial" means**
+
+A partial slope is the change in Y per one-unit change in that predictor **while every other predictor is held constant**.
+
+It is a *conditional* statement. Change what else is in the model and you have changed the condition — so the number is allowed to change too.
+
+Three slides from now you will build one by hand.
+:::
+::::
+::::::
+
+## The Full Model · The Answer to the Vote
+
+:::::: columns
+::: {.column width="55%"}
+```{r multiple-regression-05}
+full_model <- lm(abundance ~ log_area + log_dist +
+                   log_dist_larger + year_isolated +
+                   grazing + altitude_m,
+                 data = bird_df)
+
+summary(full_model)
+```
+:::
+
+:::: {.column width="45%"}
+::: callout-important
+**✅ The answer is (c).**
+
+Four predictors were significant alone. In the model together, **only `log_area` survives** (p \< 0.001).
+
+Grazing has gone from a slope of **`r round(a_graze["slope"], 2)`** (p = `r fmt_p(a_graze["p"])`) to **`r round(b_graze_full, 2)`** (p = `r fmt_p(p_graze_full)`) — most of what grazing appeared to explain was patch area wearing a different hat.
+
+Year of isolation and altitude have gone the same way.
+:::
+::::
+::::::
+
+## Why Not Just Regress Y on Each X Separately?
+
+::::::: columns
+:::: {.column width="55%"}
+Each simple regression asks *"does this predictor track abundance?"* The multiple regression asks *"does it track abundance **among patches that are otherwise alike**?"*
+
+Those are different questions, and they can have different answers.
+
+::: compact-table
+| Predictor | Alone | In the full model |
+|:------------------------|-------------------:|--------------------------:|
+| log area | `r round(a_area["slope"], 2)` | **`r round(b_area_full, 2)`** |
+| grazing | `r round(a_graze["slope"], 2)` | **`r round(b_graze_full, 2)`** |
+| year isolated | `r round(a_year["slope"], 3)` | **`r round(coef(full_model)["year_isolated"], 3)`** |
+| altitude | `r round(a_alt["slope"], 3)` | **`r round(coef(full_model)["altitude_m"], 3)`** |
+:::
+::::
+
+:::: {.column width="45%"}
+::: callout-warning
+**⚠️ Neither number is "wrong"**
+
+If you want to predict bird abundance from grazing alone, `r round(a_graze["slope"], 2)` is the right slope to use.
+
+If you want to claim grazing has an effect **beyond** the fact that grazed patches are small, `r round(b_graze_full, 2)` is the number you have to defend — and here you cannot.
+:::
+::::
+:::::::
+
+## A Partial Slope, Built by Hand {.tight-code}
+
+:::::: columns
+::: {.column width="55%"}
+Take the two-predictor model, `abundance ~ log_area + grazing`, and rebuild the area slope in three steps:
+
+```{r multiple-regression-fwl}
+# 1. the part of abundance grazing cannot predict
+abund_resid <- residuals(lm(abundance ~ grazing,
+                            data = bird_df))
+# 2. the part of log_area grazing cannot predict
+area_resid  <- residuals(lm(log_area ~ grazing,
+                            data = bird_df))
+# 3. a simple regression of leftovers on leftovers
+coef(lm(abund_resid ~ area_resid))
+
+reduced_model <- lm(abundance ~ log_area + grazing,
+                    data = bird_df)
+coef(reduced_model)
+```
+:::
+
+:::: {.column width="45%"}
+::: callout-important
+**✅ Same number: `r round(fwl_slope, 2)`**
+
+Nobody went out and found patches with identical grazing. "Holding grazing constant" means the model **strips out everything grazing can predict, from both Y and X**, and fits a straight line to what is left.
+:::
+
+A partial slope is the simple slope of
+
+- Y **with the other predictors removed**, on
+- X **with the other predictors removed**.
+
+That one sentence is the whole of multiple regression. Every other slope in the model is built the same way.
+::::
+::::::
+
+## The Partial Regression Plot
+
+::::: columns
+::: {.column width="55%"}
+```{r multiple-regression-avplots}
+#| fig-height: 3.4
+#| fig-width: 5
+#| out-width: "100%"
+#| fig-alt: "Partial regression (added-variable) plots for the two-predictor bird model. Left: abundance against log area, each with grazing removed, a clear rising line. Right: abundance against grazing, each with log area removed, a weaker falling line."
+avPlots(reduced_model, ask = FALSE, main = "")
+```
+:::
+
+:::: {.column width="45%"}
+`avPlots()` draws the leftovers-on-leftovers scatter for **every predictor at once**. The left panel is the regression you just built by hand.
+
+- **x-axis**: the part of that predictor the others cannot predict
+- **y-axis**: the part of abundance the others cannot predict
+- **slope of the line** = the partial slope in `summary()`: `r round(coef(reduced_model)["log_area"], 2)` and `r round(coef(reduced_model)["grazing"], 2)`
+- **tightness of the cloud** = how much that predictor adds. That is the next slide.
+
+::: callout-tip
+**🖐 Plot this before you quote a partial slope**
+
+It is the scatterplot the slope actually came from.
+:::
+::::
+:::::
+
+## How Much Does Each Predictor Contribute? · `sensemakr`
+
+:::::: columns
+::: {.column width="55%"}
+The **R² of each partial regression plot** is that predictor's **partial R²**. The `sensemakr` package returns all of them at once:
+
+```{r multiple-regression-pr2}
+library(sensemakr)
+
+partial_r2(reduced_model)
+
+# the R2 of the left-hand panel
+cor(abund_resid, area_resid)^2
+```
+:::
+
+:::: {.column width="45%"}
+Read each one as a share of **what the other predictors left unexplained**:
+
+- Of the variation in abundance that grazing cannot explain, `log_area` explains **`r round(100 * pr2_red["log_area"])`%**
+- Of the variation that area cannot explain, `grazing` explains **`r round(100 * pr2_red["grazing"])`%**
+
+::: callout-warning
+**⚠️ Partial R² values do not add up to R²**
+
+Each one has a different denominator: whatever the *other* predictors left over. `r round(pr2_red["log_area"], 2)` + `r round(pr2_red["grazing"], 2)` is not the model's R² of `r round(red_sum$r.squared, 2)`, and nothing says it should be. Part 9 shows where the rest goes.
+:::
+::::
+::::::
+
+## Reading a Partial Slope Out Loud
+
+::::::: columns
+:::: {.column width="58%"}
+A partial slope needs **four things** in its sentence: the condition, the unit of X, the unit of Y, and the uncertainty.
+
+::: callout-note
+**✅ log_area**
+
+*Among patches with the **same grazing intensity**, each **tenfold** increase in patch area is associated with **`r round(coef(reduced_model)["log_area"], 1)` more birds** (95% CI `r round(ci_red["log_area", 1], 1)` to `r round(ci_red["log_area", 2], 1)`).*
+:::
+
+::: callout-note
+**✅ grazing**
+
+*Among patches of the **same size**, each extra **step of grazing** is associated with **`r abs(round(coef(reduced_model)["grazing"], 1))` fewer birds** (95% CI `r abs(round(ci_red["grazing", 2], 1))` to `r abs(round(ci_red["grazing", 1], 1))` fewer).*
+:::
+
+"Tenfold" because area is on a log10 scale: one unit of `log_area` is a factor of 10 in hectares. `confint(reduced_model)` gives the intervals.
+::::
+
+:::: {.column width="42%"}
+::: callout-warning
+**⚠️ Three ways to misread it**
+
+1.  ❌ *"Area adds `r round(coef(reduced_model)["log_area"], 1)` birds."* This is a field survey, so it shows an association. Nobody enlarged a patch.
+2.  ❌ *"The effect of area is `r round(coef(reduced_model)["log_area"], 1)`."* Leave out the condition and the number is meaningless. Alone the slope was `r round(a_area["slope"], 1)`, and in the six-predictor model it is `r round(b_area_full, 1)`.
+3.  ❌ *"Grazing does nothing once the other predictors are in."* A non-significant partial slope means **these data cannot separate it**, which is not the same as no effect. Part 5 shows why.
+:::
+::::
+:::::::
+
+## Estimation and Prediction
+
+:::::: columns
+::: {.column width="55%"}
+**Estimation.** Ordinary least squares again: choose the coefficients that minimise $\sum(y_i - \hat{y}_i)^2$. With several predictors this is a set of simultaneous equations solved with matrix algebra — `lm()` does it instantly, and what matters is knowing *what* it minimises.
+
+**Prediction.** Substitute new values for every predictor.
+
+- More observations → narrower intervals
+- More predictors → wider intervals
+- Stay inside the range of **every** predictor
+:::
+
+:::: {.column width="45%"}
+::: callout-warning
+**⚠️ Extrapolation is worse here**
+
+In simple regression you only have to stay inside one range. Here you have to stay inside the **data cloud** — and a combination can be far outside it even when each predictor separately looks ordinary.
+
+There are no 1000-ha patches under intense grazing in these data. The model will still happily predict one.
+:::
+::::
+::::::
+
+## Part 3 · ANOVA for Multiple Regression {.divider}
+
+## Partitioning Variance — Sums of Squares
+
+:::::: columns
+::: {.column width="55%"}
+Exactly the partition from last week, **with p predictors instead of one**:
+
+$$SS_{total} = SS_{regression} + SS_{residual}$$
+
+- $SS_{regression}$ — variation the model explains
+- $SS_{residual}$ — variation it does not
+- Regression df is now **p**, not 1
+:::
+
+:::: {.column width="45%"}
+::: compact-table
+| Source     | SS                             | df      | MS    |
+|:-----------|:-------------------------------|:--------|:------|
+| Regression | $\sum (\hat{y}_i - \bar{y})^2$ | $p$     | SS/df |
+| Residual   | $\sum (y_i - \hat{y}_i)^2$     | $n-p-1$ | SS/df |
+| Total      | $\sum (y_i - \bar{y})^2$       | $n-1$   |       |
+:::
+
+- Mean squares are **variance estimators**, so they do not grow with n
+- which is why the **F-ratio** is **built** from **Mean Squares** and **NOT** from the **Sums of Squares** directly.
+::::
+::::::
+
+## Hypotheses — the "Basic" Test
+
+:::::: columns
+::: {.column width="55%"}
+The **overall F-test** at the bottom of `summary()` tests one null:
+
+$$H_0: \beta_1 = \beta_2 = \dots = \beta_p = 0$$
+
+- If it is true, $MS_{regression}$ and $MS_{residual}$ estimate the same variance and F ≈ 1
+- If any β is non-zero, $MS_{regression}$ is inflated and F \> 1
+
+It tells you the model as a whole explains something. It does **not** tell you which predictor did the work.
+:::
+
+:::: {.column width="45%"}
+::: callout-warning
+**⚠️ A significant overall F with nothing significant inside it**
+
+This happens, and it is the classic signature of collinearity: the predictors jointly explain a lot, but they are so tangled that no individual slope can be pinned down.
+:::
+::::
+::::::
+
+## Hypotheses — Testing One Predictor
+
+:::::: columns
+::: {.column width="55%"}
+To ask whether one specific β is zero, fit the model **with** and **without** it and compare:
+
+$$SS_{extra} = SS_{regression}^{full} - SS_{regression}^{reduced}$$
+
+$$F_{q,\,n-p-1} = \frac{SS_{extra}/q}{MS_{residual}^{full}}$$
+
+where **q** is how many predictors you dropped — q = 1 for a single predictor, q = 4 below.
+
+```{r multiple-regression-06}
+reduced_model <- lm(abundance ~ log_area + grazing,
+                    data = bird_df)
+
+anova(reduced_model, full_model)
+```
+:::
+
+:::: {.column width="45%"}
+Dropping **four** predictors at once — distance, distance to a larger patch, year of isolation and altitude — costs nothing detectable (p = `r fmt_p(anova(reduced_model, full_model)[2, "Pr(>F)"])`).
+
+::: callout-tip
+**🖐 You rarely run this by hand**
+
+The t-test beside each coefficient in `summary()` answers the same question for a single predictor. Use `anova()` when you want to drop a **group** of predictors at once.
+:::
+::::
+::::::
+
+## Explained Variance
+
+:::::: columns
+::: {.column width="55%"}
+$$R^2 = \frac{SS_{regression}}{SS_{total}} = 1 - \frac{SS_{residual}}{SS_{total}}$$
+
+For the reduced model: $\dfrac{`r round(ss_reg, 0)`}{`r round(ss_tot, 0)`}$ = **`r round(red_sum$r.squared, 3)`**
+
+The six-predictor model manages `r round(full_sum$r.squared, 3)` — higher, as it must be.
+:::
+
+:::: {.column width="45%"}
+::: callout-warning
+**⚠️ Watch out**
+
+- R² **always** rises when you add a predictor, even a useless one
+- So R² cannot be used to compare models with different numbers of predictors
+- R² from models with differently transformed Y are not comparable at all
+:::
+
+[***That is why adjusted R² and AIC exist, and we come back to them in Part 8.***]{.underline}
+::::
+::::::
+
+## Part 4 · Assumptions and Diagnostics {.divider}
+
+## First: Does a Predictor Need a Transform?
+
+:::::: columns
+:::: {.column width="55%"}
+Patch area runs from **`r min(bird_df$area_ha)` ha to `r format(max(bird_df$area_ha), big.mark = ",")` ha** — four orders of magnitude. Fitted raw, it behaves exactly like last week's homework:
+
+::: compact-table
+|   | raw `area_ha` | `log10(area_ha)` |
+|:-----------------|------------------------:|----------------------------:|
+| slope | `r round(coef(raw_area_model)[2], 4)` | `r round(coef(log_area_model)[2], 2)` |
+| R² | `r round(summary(raw_area_model)$r.squared, 3)` | `r round(summary(log_area_model)$r.squared, 3)` |
+| Shapiro on residuals | `r fmt_p(shapiro.test(residuals(raw_area_model))$p.value)` | `r fmt_p(shapiro.test(residuals(log_area_model))$p.value)` |
+:::
+
+Every model in this lecture uses `log_area`, and the diagnostics are why.
+::::
+
+::: {.column width="45%"}
+```{r multiple-regression-07}
+#| echo: false
+#| message: false
+#| warning: false
+#| fig-height: 3.4
+#| fig-width: 3.4
+#| fig-alt: "Two stacked scatterplots of bird abundance against patch area: on the raw scale the points pile against the left axis, and on a log10 scale they spread into a straight-line relationship."
+p_raw <- ggplot(bird_df, aes(area_ha, abundance)) +
+  geom_point(size = 1.2) + geom_smooth(method = "lm", se = FALSE, colour = "red") +
+  labs(title = "Raw area", x = NULL, y = NULL) + theme_minimal(base_size = 8)
+
+p_log <- ggplot(bird_df, aes(log_area, abundance)) +
+  geom_point(size = 1.2) + geom_smooth(method = "lm", se = FALSE, colour = "blue") +
+  labs(title = "log10 area", x = NULL, y = NULL) + theme_minimal(base_size = 8)
+
+p_raw / p_log
+```
+:::
+::::::
+
+## Assumptions and Diagnostics — Outliers
+
+::::: columns
+::: {.column width="55%"}
+- Fixed X values — unrealistic in field data, but the working assumption
+- **No overly influential points** — check leverage and influence with **Cook's distance**
+- A point can be extreme in Y, extreme in X, or extreme in the *combination*; only the third kind is uniquely a multiple-regression problem
+
+Largest Cook's distance here is **`r round(max(cooks.distance(reduced_model)), 2)`** — nothing near the usual threshold of 1.
+:::
+
+::: {.column width="45%"}
+```{r multiple-regression-08}
+#| fig-height: 3
+#| fig-width: 3.2
+#| fig-alt: "Cook's distance plot for the reduced bird-abundance model, showing each patch's influence as a vertical bar."
+plot(reduced_model, which = 4)
+```
+:::
+:::::
+
+## Assumptions and Diagnostics — Residuals
+
+::::: columns
+::: {.column width="55%"}
+Normality, equal variance and independence — all read off the **residuals**, exactly as last week.
+
+```{r multiple-regression-09}
+shapiro.test(residuals(reduced_model))
+```
+
+Distribution and variance problems are usually fixed by transforming Y, or a predictor, before anything more exotic.
+:::
+
+::: {.column width="45%"}
+```{r multiple-regression-10}
+#| echo: false
+#| fig-width: 3.2
+#| fig-height: 3.2
+#| fig-alt: "Two stacked diagnostic plots for the reduced bird-abundance model: residuals versus fitted values, and a normal QQ plot of the residuals."
+par(mfrow = c(2, 1), mar = c(4, 4, 2, 1))
+plot(reduced_model, which = 1)
+plot(reduced_model, which = 2)
+par(mfrow = c(1, 1))
+```
+:::
+:::::
+
+## Assumptions — Sample Size and Added-Variable Plots
+
+::::: columns
+::: {.column width="55%"}
+- **More observations than predictors** — a common rule of thumb is **10 observations per predictor**. Six predictors would want 60; we have `r nrow(bird_df)`, so the full model is already at the edge
+- **Predictors not collinear** — Part 5
+- **Each X linear in Y after accounting for the others** — check it on the **partial regression plots** from Part 2. This time look for **curvature**, and for one patch dragging a slope on its own
+
+``` r
+avPlots(reduced_model)
+```
+:::
+
+::: {.column width="45%"}
+```{r multiple-regression-11}
+#| echo: false
+#| message: false
+#| warning: false
+#| fig-height: 3
+#| fig-width: 3.4
+#| fig-alt: "Added-variable plots for the reduced bird-abundance model, one for log area and one for grazing, each showing the relationship with abundance after removing the other predictor's effect."
+avPlots(reduced_model, ask = FALSE, main = "")
+```
+
+Each panel is Y and one X **after** the other predictor has been removed from both. The line should run straight through a cloud, with no single point carrying it.
+:::
+:::::
+
+## Part 5 · Collinearity {.divider}
+
+## Collinearity — the Problem
+
+::::: columns
+::: {.column width="55%"}
+Predictors in field data are almost never independent. Here, **small patches are grazed harder** — r = `r round(cor(bird_df$log_area, bird_df$grazing), 2)`.
+
+When predictors overlap:
+
+- Parameter estimates become **unstable** — one changed value can move them a lot
+- Standard errors **inflate**, so slopes lose significance
+- The model can fit well while no single slope is trustworthy
+:::
+
+::: {.column width="45%"}
+```{r multiple-regression-12}
+#| echo: false
+bird_df %>%
+  select(log_area, log_dist, log_dist_larger,
+         year_isolated, grazing, altitude_m) %>%
+  cor() %>%
+  round(2)
+```
+:::
+:::::
+
+## Collinearity — Detecting It
+
+:::::: columns
+::: {.column width="55%"}
+**Variance Inflation Factors:**
+
+$$VIF_{X_j} = \frac{1}{1 - R^2_j}$$
+
+where $R^2_j$ comes from regressing $X_j$ on all the *other* predictors — not from a pairwise correlation. (With two predictors they coincide; with more they do not.)
+
+- Rule of thumb: **VIF \> 10 is bad**; some authors use \> 5
+- Simplest fix: drop predictors that are measuring the same thing
+:::
+
+:::: {.column width="45%"}
+```{r multiple-regression-13}
+vif(full_model)
+```
+
+::: callout-note
+**✅ Key idea**
+
+A high VIF does not mean the model is wrong. It means you cannot trust the **individual** partial slopes, even when the model as a whole fits well.
+:::
+::::
+::::::
+
+## 🗳️ DECIDE · The Slope That Changed Its Mind
+
+::::::: columns
+:::: {.column width="60%"}
+Grazing went from **`r round(a_graze["slope"], 2)`** on its own to **`r round(b_graze_full, 2)`** in the full model, and lost its significance. The VIFs are all under 3.
+
+**What is the right thing to say about grazing?**
+
+**(a)** Grazing has no effect on bird abundance
+
+**(b)** The effect of grazing is real but small — the full model estimates it better
+
+**(c)** Grazing and patch area explain overlapping variation, and these data cannot cleanly separate them
+
+**(d)** The full model is broken by collinearity and should be discarded
+
+::: callout-warning
+**✍️ One letter. Write it down, then argue it with your neighbour.**
+:::
+::::
+
+:::: {.column width="40%"}
+::: callout-note
+**The question to ask**
+
+*Is this a statement about the world, or a statement about what this dataset can resolve?*
+:::
+::::
+:::::::
+
+## What the Data Can and Cannot Separate
+
+::::::: columns
+:::: {.column width="55%"}
+::: callout-important
+**✅ The answer is (c).**
+
+Grazing and area are correlated at r = `r round(cor(bird_df$log_area, bird_df$grazing), 2)`. The heavily grazed patches in this dataset are *also* the small ones, so no analysis can tell you which of the two is doing the work.
+
+**(a)** overstates it — a non-significant partial slope is not evidence of no effect. **(b)** is the common mistake: the full model is not "better", it answers a *different, conditional* question. **(d)** is wrong too — VIFs under 3 are mild, and the model predicts perfectly well. It just cannot apportion credit.
+:::
+::::
+
+:::: {.column width="45%"}
+::: callout-tip
+**🖐 What would settle it**
+
+Find, or create, patches that break the correlation: **large heavily grazed** patches and **small lightly grazed** ones.
+
+That is a design problem, not an analysis problem — which is where this course started.
+:::
+::::
+:::::::
+
+## Part 6 · Interactions {.divider}
+
+## Interactions — Additive vs. Multiplicative
+
+:::::: columns
+::: {.column width="55%"}
+So far every model has been **additive** — the effect of area is the same at every grazing level.
+
+An **interaction** says the effect of one predictor *depends on* the level of another:
+
+$$y_i = \beta_0 + \beta_1X_{1} + \beta_2X_{2} + \epsilon_i$$ $$y_i = \beta_0 + \beta_1X_{1} + \beta_2X_{2} + \beta_3X_{1}X_{2} + \epsilon_i$$
+
+An interaction term is just **another predictor**: the product of two others, with its own coefficient.
+:::
+
+:::: {.column width="45%"}
+::: callout-note
+**✅ Key idea**
+
+Additive: parallel lines.
+
+Interactive: lines with different slopes — the fitted surface is no longer flat.
+:::
+::::
+::::::
+
+## Interactions — Fitting One
+
+:::::: columns
+::: {.column width="55%"}
+```{r multiple-regression-14}
+interaction_model <- lm(abundance ~ log_area * grazing,
+                        data = bird_df)
+
+summary(interaction_model)$coefficients
+```
+:::
+
+:::: {.column width="45%"}
+The interaction is **significant** (p = `r fmt_p(summary(lm(abundance ~ log_area * grazing, data = bird_df))$coefficients[4, 4])`), and `a * b` expands to `a + b + a:b` automatically.
+
+**What it means:** patch area matters **more** where grazing is heavy. In lightly grazed country a small patch still holds birds; under heavy grazing only the big patches do.
+
+::: callout-warning
+**⚠️ You cannot read the main effects the same way any more**
+
+With an interaction in the model, the `log_area` coefficient is the slope **when grazing = 0** — a value that does not exist in these data.
+:::
+::::
+::::::
+
+## Interactions — the Cost
+
+:::::: columns
+::: {.column width="55%"}
+- **Parameter proliferation.** Every predictor you add roughly doubles the number of possible terms — six predictors with all interactions is 64 terms, and you have `r nrow(bird_df)` patches
+- **Interpretation gets harder**, as the slide before shows
+- **Include an interaction when it makes biological sense**, not because it might be significant
+
+"Does fragmentation hurt more where grazing is heavy" is a real hypothesis. That is why this one belongs.
+:::
+
+:::: {.column width="45%"}
+::: callout-warning
+**⚠️ Watch out**
+
+Test enough interactions and one will reach p \< 0.05 by chance. With six predictors there are 15 two-way interactions alone — at α = 0.05 you expect roughly one false positive just from testing them all.
+:::
+::::
+::::::
+
+## Part 7 · Factors and Dummy Variables {.divider}
+
+## Categorical Predictors Become Dummy Variables
+
+::::: columns
+::: {.column width="55%"}
+So far grazing has been a **number**, 1 to 5, which forces every step to have the same effect. That is a strong assumption — is the jump from light to moderate really the same size as moderate to heavy?
+
+Treat it as a **category** instead and the model estimates each level separately. A categorical predictor with k levels becomes **k − 1 dummy variables**, each 0 or 1.
+
+One level gets no dummy at all. That is the **reference level**, and every other coefficient is a comparison *against it*.
+:::
+
+::: {.column width="45%"}
+```{r multiple-regression-15}
+count(bird_df, grazing, grazing_class)
+```
+:::
+:::::
+
+## R Picks the Reference Level for You — Alphabetically
+
+::::: columns
+::: {.column width="55%"}
+```{r multiple-regression-16}
+bird_df <- bird_df %>%
+  mutate(grazing_class = factor(grazing_class))
+
+levels(bird_df$grazing_class)
+```
+
+A character column becomes a factor in **alphabetical** order, so the reference level here is **heavy** — the fourth of five grazing intensities, chosen by spelling.
+:::
+
+::: {.column width="45%"}
+```{r multiple-regression-17}
+#| echo: false
+lm(abundance ~ log_area + grazing_class, data = bird_df) %>%
+  summary() %>%
+  coef() %>%
+  round(2)
+```
+
+Every grazing coefficient is now "compared with **heavy** grazing," which is a comparison nobody asked for.
+:::
+:::::
+
+## What `lm()` Actually Fits · the Dummy Columns {.tight-code}
+
+::::::: columns
+:::: {.column width="55%"}
+`factor()` did **not** put any zeros and ones in your data — the column still reads `minimal`, `light`, `heavy`. The 0/1s get built when the model is fit, by `model.matrix()`:
+
+```{r multiple-regression-17b}
+dummies <- model.matrix(~ grazing_class, data = bird_df)
+colnames(dummies) <- str_remove(colnames(dummies), "grazing_class")
+
+one_each <- match(levels(bird_df$grazing_class), bird_df$grazing_class)
+cbind(class = levels(bird_df$grazing_class), as.data.frame(dummies[one_each, ]))
+```
+
+One site per class. **That matrix is what least squares actually solves** — `lm()` never sees the word "heavy."
+::::
+
+:::: {.column width="45%"}
+Each dummy is a **yes/no switch**: *is this site `light`?* A site belongs to exactly one class, so exactly one switch is on per row — **or none at all.**
+
+Look at the `heavy` row: all four switches are 0, and only the intercept column of 1s is left. `heavy` is not missing from the model — it is the row where nothing is switched on. **The reference level *is* the intercept**, which is why 5 levels need only **4** dummies.
+
+::: callout-warning
+**⚠️ Why not a fifth dummy**
+
+Five switches would sum to 1 in every single row — exactly the intercept column. The model could not tell them apart, and R would print `NA`: the same perfect aliasing as the deer-mouse brothers.
+
+**Dropping a level is not a choice. It is arithmetic.**
+:::
+::::
+:::::::
+
+## 🗳️ DECIDE · Which Level Should Be the Reference?
+
+::::::: columns
+:::: {.column width="60%"}
+The five grazing classes are `minimal`, `light`, `moderate`, `heavy`, `intense`.
+
+**Which should be the reference level, and why?**
+
+**(a)** `heavy` — leave R's default alone; the choice does not affect the model
+
+**(b)** `intense` — the most extreme level makes the biggest contrasts
+
+**(c)** `minimal` — the least-disturbed level, so every coefficient reads as the cost of adding grazing
+
+**(d)** It does not matter, because R² and the F-test are identical either way
+
+::: callout-warning
+**✍️ Careful — two of these are true statements. Only one is the right decision.**
+:::
+::::
+
+:::: {.column width="40%"}
+::: callout-note
+**The question to ask**
+
+*Which comparison do I want to read straight off the output?*
+:::
+::::
+:::::::
+
+## Making the Control the Reference · `fct_relevel()`
+
+::::::: columns
+:::: {.column width="55%"}
+::: callout-important
+**✅ The answer is (c).**
+
+(d) is *true* — the fit, R², F and the ANOVA table are identical whichever level is the reference. But that is not a reason to accept a bad default: the coefficients are what people read, and they should answer the question you asked.
+
+`minimal` grazing is the closest thing this observational study has to a **control**.
+:::
+
+**Name the control. That is the whole call.**
+
+```{r multiple-regression-18}
+bird_df <- bird_df %>%
+  mutate(grazing_class =
+           fct_relevel(grazing_class, "minimal"))
+
+levels(bird_df$grazing_class)
+```
+::::
+
+:::: {.column width="45%"}
+`fct_relevel()` **moves the levels you name to the front** and leaves the rest where they were. Name one level and it becomes level 1 — the reference.
+
+`minimal` is now first. The other four are still in alphabetical order behind it, and that is fine: **only the first level decides the reference.**
+
+::: callout-tip
+**🖐 The habit to build**
+
+One line, every time a factor enters a model:
+
+``` r
+fct_relevel(treatment, "control")
+```
+
+Not `factor()` and hope. Not relevel-it-later. Set it where you make the factor.
+:::
+::::
+:::::::
+
+## Naming All Five · Reference *and* Display Order {.tight-code}
+
+:::::: columns
+::: {.column width="55%"}
+Naming one level fixed the **reference**. Name all five and you also fix the **order they print and plot in** — light → intense, the way the gradient actually runs.
+
+```{r multiple-regression-18b}
+bird_df <- bird_df %>%
+  mutate(grazing_class = fct_relevel(
+    grazing_class,
+    "minimal", "light", "moderate", "heavy", "intense"))
+
+levels(bird_df$grazing_class)
+```
+:::
+
+:::: {.column width="45%"}
+::: callout-note
+**✅ Both versions fit the same model**
+
+Same reference, so same R², same F, same fitted values — only the **order of the coefficient rows** changes.
+
+The reason to name all five anyway: that order becomes your **legend order** in every figure you draw from this column.
+:::
+
+The activity ends by checking exactly this — if the legend runs minimal → intense instead of alphabetically, the relevel worked.
+::::
+::::::
+
+## Same Model, Same F, a Readable Story
+
+::::: columns
+::: {.column width="55%"}
+```{r multiple-regression-19}
+grazing_model <- lm(abundance ~ log_area + grazing_class,
+                    data = bird_df)
+
+summary(grazing_model)$coefficients %>% round(2)
+```
+:::
+
+::: {.column width="45%"}
+Now every coefficient is a comparison with **minimal** grazing, and the pattern is obvious:
+
+- light, moderate and heavy are all **indistinguishable** from minimal
+- `intense` costs about **`r abs(round(coef(grazing_model)["grazing_classintense"], 1))` birds**, p \< 0.001
+
+**Grazing is a threshold, not a gradient** — and fitting it as the number 1–5 hid that completely, averaging the effect into `r round(b_graze_red, 2)` birds per step.
+:::
+:::::
+
+## Adding the Coefficients Up {.tight-code}
+
+:::::: columns
+::: {.column width="55%"}
+A factor coefficient is **a piece of an equation**, not a mean on its own. To get a group's prediction, start at the intercept and add the one switch that is on:
+
+$$\hat{y} = b_0 + b_1(\text{log\_area}) + b_L L + b_M M + b_H H + b_I I$$
+
+Hold area at its average and add them up — the `c(0, ...)` **is** the reference level, minimal's dummy:
+
+```{r multiple-regression-19b}
+b  <- coef(grazing_model)
+la <- mean(bird_df$log_area)
+
+group_fit <- b[1] + b[2] * la + c(0, b[3:6])
+names(group_fit) <- levels(bird_df$grazing_class)
+round(group_fit, 1)
+```
+
+`minimal` is `r round(coef(grazing_model)[1], 2)` + `r round(coef(grazing_model)[2], 2)`(`r round(mean(bird_df$log_area), 2)`) = **`r round(coef(grazing_model)[1] + coef(grazing_model)[2] * mean(bird_df$log_area), 1)`** birds; `intense` is that same number `r abs(round(coef(grazing_model)["grazing_classintense"], 2))` lower. Every class is the reference prediction **plus its own contrast**.
+:::
+
+:::: {.column width="45%"}
+::: callout-important
+**✅ This is where ANOVA starts**
+
+Drop the continuous predictor and the $b_1$ term disappears. Then
+
+- **intercept** = the reference group's mean
+- **intercept + contrast** = any other group's mean
+
+**One-way ANOVA is this slide with no `log_area` column** — same dummy coding, same addition.
+:::
+
+::: callout-note
+**🧭 Adjusted, not raw**
+
+Raw `minimal` is `r round(mean(bird_df$abundance[bird_df$grazing_class == "minimal"]), 1)` birds, not `r round(coef(grazing_model)[1] + coef(grazing_model)[2] * mean(bird_df$log_area), 1)` — ungrazed patches are also the **big** ones, and holding area constant takes that credit back. **That gap is ANCOVA.**
+:::
+::::
+::::::
+
+## Why This Matters Even More in ANOVA
+
+:::::: columns
+::: {.column width="55%"}
+With only continuous predictors there is no reference level at all — every slope is "per unit of X" and nothing is being compared with anything.
+
+The moment a **factor** enters the model, every coefficient becomes a **contrast against the reference**, and that is the whole structure of the next five weeks:
+
+- **One-way ANOVA** — treatment means against a control
+- **Two-way ANOVA** — main effects read at the other factor's reference level
+- **ANCOVA** — separate intercepts, all relative to one group
+:::
+
+:::: {.column width="45%"}
+::: callout-important
+**✅ The rule to carry forward**
+
+`factor()` gives you alphabetical order. Alphabetical order is almost never the order your experiment was designed in.
+
+**Set the control as the first level, every time**, and your model output reads as "what each treatment did to the control" without any further work.
+:::
+::::
+::::::
+
+## Part 8 · Comparing Models {.divider}
+
+## Comparing Models — the Problem
+
+:::::: columns
+::: {.column width="55%"}
+- Which predictors should be in the model?
+- **Occam's razor:** the best model balances fit against complexity
+- **Overfitting:** a high R² bought with useless predictors — which is why R² alone cannot choose between models
+
+`anova()` needs the models to be **nested** — one model's predictors a subset of the other's. **AIC does not**, which is why it can rank "area only" against "grazing only"; it only needs the same response and the same rows.
+:::
+
+:::: {.column width="45%"}
+::: callout-note
+**📖 Reference**
+
+Quinn & Keough, Ch. 6, works through exactly this dataset. Whitlock & Schluter, Ch. 17, covers model comparison for regression.
+:::
+::::
+::::::
+
+## Comparing Models — Penalizing Complexity
+
+:::::: columns
+::: {.column width="55%"}
+Two ways to charge a model for its predictors:
+
+$$\text{Adjusted } R^2 = 1 - \frac{SS_{Residual}/(n - p - 1)}{SS_{Total}/(n - 1)}$$
+
+$$\text{AIC} = n\ln(SS_{Residual}) + 2(p + 1) - n\ln(n)$$
+
+- **Higher** adjusted R² is better
+- **Lower** AIC is better
+- AIC is comparative only — the number on its own means nothing, and models must be fitted to **the same rows**
+- This is Quinn & Keough's form; `AIC()` in R adds a constant, so the printed values differ from the formula while every **ΔAIC** is identical
+:::
+
+:::: {.column width="45%"}
+::: callout-warning
+**⚠️ The NA trap**
+
+If one predictor has missing values, `lm()` silently drops those rows. Two models fitted to different numbers of rows **cannot** be compared by AIC, and R will not warn you.
+:::
+::::
+::::::
+
+## Comparing Models — How to Search
+
+:::::: columns
+::: {.column width="55%"}
+- Fit all possible models and compare — fine with a few predictors, hopeless with many
+- **Automated stepwise** selection adds or removes terms by partial F or AIC
+- We use **manual backward selection**: start full, drop what earns nothing, stop when dropping hurts
+:::
+
+:::: {.column width="45%"}
+::: callout-warning
+**⚠️ Stepwise selection is controversial**
+
+It inflates R², biases p-values, and knows nothing about biology. A small set of models you can *justify* beats an automated search over all of them.
+:::
+::::
+::::::
+
+## Comparing Models — Putting It Together
+
+:::::: columns
+::: {.column width="55%"}
+```{r multiple-regression-20}
+model_comparison <- tibble(
+  model = c("all six predictors",
+            "log_area + grazing",
+            "log_area only",
+            "grazing only"),
+  adj_r2 = c(summary(full_model)$adj.r.squared,
+             summary(reduced_model)$adj.r.squared,
+             summary(lm(abundance ~ log_area, bird_df))$adj.r.squared,
+             summary(lm(abundance ~ grazing, bird_df))$adj.r.squared),
+  AIC = c(AIC(full_model),
+          AIC(reduced_model),
+          AIC(lm(abundance ~ log_area, bird_df)),
+          AIC(lm(abundance ~ grazing, bird_df)))
+) %>%
+  mutate(delta_AIC = AIC - min(AIC)) %>%
+  arrange(AIC)
+
+model_comparison
+```
+:::
+
+:::: {.column width="45%"}
+::: callout-important
+**✅ The two-predictor model wins**
+
+It has the **lowest AIC** and essentially the same adjusted R² as the full model — with four fewer predictors.
+
+A **ΔAIC above about 2** is usually treated as a real difference, so the full model's extra terms are not paying for themselves.
+:::
+
+The `anova()` test in Part 3 said the same thing. Two routes, one answer.
+::::
+::::::
+
+## Part 9 · Relative Importance of Predictors {.divider}
+
+## How Important Is Each Predictor?
+
+:::::: columns
+::: {.column width="55%"}
+Three standard approaches, and they answer slightly different questions:
+
+1.  **F- or t-tests** on the partial slopes
+2.  **Partial R²** (coefficient of partial determination) — the share of the leftover variance a predictor explains, from `sensemakr::partial_r2()`
+3.  **Standardized partial slopes** — every predictor in SD units
+
+None of them is "the" right answer.
+:::
+
+:::: {.column width="45%"}
+::: callout-warning
+**⚠️ Why the raw slopes cannot be compared**
+
+`log_area` has a slope of `r round(coef(reduced_model)["log_area"], 2)` and `grazing` `r round(coef(reduced_model)["grazing"], 2)`.
+
+One is "birds per tenfold increase in area," the other is "birds per step of grazing intensity." Comparing those two numbers is comparing metres with kilograms.
+:::
+::::
+::::::
+
+## Approaches 1 and 2 — Partial F and Partial R²
+
+:::::: columns
+::: {.column width="55%"}
+```{r multiple-regression-21}
+Anova(reduced_model, type = "II")
+
+partial_r2(reduced_model)
+```
+
+**Partial R²** = $\dfrac{SS_{predictor}}{SS_{predictor} + SS_{residual}}$, the R² of that predictor's partial regression plot. In the ANOVA units it goes by **partial η²**. For a one-df predictor they are the same number.
+:::
+
+:::: {.column width="45%"}
+::: compact-table
+|   | log_area | grazing |
+|:-----------------------|-----------------------:|-----------------------:|
+| partial R² | `r round(pr2_red["log_area"], 3)` | `r round(pr2_red["grazing"], 3)` |
+| ΔR² | `r round(anova_red[1,"Sum Sq"]/ss_tot, 3)` | `r round(anova_red[2,"Sum Sq"]/ss_tot, 3)` |
+:::
+
+**Partial R²** is a share of what the *other* predictor left over. **ΔR²** is a share of the *total*: what the model's R² would lose if you dropped that predictor, its *unique* contribution.
+
+Both say area is the stronger of the two.
+::::
+::::::
+
+## Approach 3 — Standardized Partial Slopes
+
+:::::: columns
+::: {.column width="55%"}
+Rescale every variable to mean 0 and SD 1, and the slopes become directly comparable: "SDs of Y per SD of X."
+
+```{r multiple-regression-22}
+bird_z <- bird_df %>%
+  mutate(across(c(abundance, log_area, grazing),
+                ~ as.numeric(scale(.))))
+
+lm(abundance ~ log_area + grazing, data = bird_z) %>%
+  coef() %>% round(3)
+```
+:::
+
+:::: {.column width="45%"}
+**log_area `r round(coef(std_model)[2], 2)`** versus **grazing `r round(coef(std_model)[3], 2)`** — area is about `r round(abs(coef(std_model)[2]/coef(std_model)[3]), 1)`× the influence of grazing per standard deviation.
+
+::: callout-note
+**✅ All three agree here**
+
+Partial F, partial R² and standardized slopes all rank area above grazing. When they *disagree*, that is worth reporting — it usually means the predictors are tangled.
+:::
+::::
+::::::
+
+## Partial R² and ΔR² — What to Keep, What to Toss {.tight-code}
+
+:::::: columns
+::: {.column width="58%"}
+Run both on the **full** model and every predictor is ranked at once.
+
+```{r multiple-regression-23}
+anova_full <- Anova(full_model, type = "II")
+pr2_full   <- partial_r2(full_model)
+
+tibble(predictor = rownames(anova_full),
+       SS        = anova_full[, "Sum Sq"]) %>%
+  filter(predictor != "Residuals") %>%
+  mutate(partial_r2 = pr2_full[predictor],
+         dR2        = SS / ss_tot) %>%
+  arrange(desc(partial_r2))
+```
+:::
+
+:::: {.column width="42%"}
+**`r importance_full$predictor[1]`** carries a partial R² of `r round(importance_full$partial_r2[1], 2)`, `r round(importance_full$partial_r2[1]/importance_full$partial_r2[2], 1)`× the next predictor.
+
+The two distance predictors sit at `r round(importance_full$partial_r2[5], 3)`. That is nothing.
+
+::: callout-note
+**✅ Two columns, two questions**
+
+Partial R² **ranks** the predictors. ΔR² says what each one **uniquely buys**: what R² would lose if you dropped it.
+:::
+
+A fourth route to the same answer the vote, the t-tests and AIC already gave you.
+::::
+::::::
+
+## The Trap in the ΔR² Column
+
+:::::: columns
+::: {.column width="55%"}
+Add up the ΔR² column: **`r round(sum(importance_full$dR2), 3)`**.
+
+The model's R² is **`r round(summary(full_model)$r.squared, 3)`**.
+
+So where did the other `r round(summary(full_model)$r.squared - sum(importance_full$dR2), 2)` of explained variance go?
+
+It is real, and it is **shared**. ΔR² only counts the variance a predictor explains that *nothing else can*. Variance that two collinear predictors could each account for belongs to neither of them, so it appears in R² and in no row of this table.
+:::
+
+:::: {.column width="45%"}
+::: callout-important
+**⚠️ Do not toss on partial R² alone**
+
+A tiny partial R² has two possible causes:
+
+1.  It genuinely does nothing — **toss it**
+2.  It is tangled with a predictor already in the model — `vif()` from Part 5 is how you tell the difference
+
+Drop it for reason 2 and you have not learned it has no effect — only that these data cannot separate it from its partner.
+:::
+
+::: callout-note
+**✅ How to use these**
+
+Partial R² to **rank**, ΔR² for what each **uniquely buys**, `vif()` to tell "useless" from "redundant."
+:::
+::::
+::::::
+
+## Where the R² Actually Comes From
+
+::::: columns
+::: {.column width="60%"}
+```{r multiple-regression-r2-split}
+#| echo: false
+#| fig-height: 3.6
+#| fig-width: 6
+#| out-width: "100%"
+#| fig-alt: "Two panels for the six-predictor bird model. Left: horizontal bars of partial R-squared from sensemakr, with log area far longest, then grazing and year isolated, and altitude and the two distances near zero. Right: one stacked bar splitting the model's R-squared of 0.68 into each predictor's unique share and a large shared block, which is the biggest piece."
+pr2_plot <- importance_full %>%
+  mutate(predictor = fct_reorder(predictor, partial_r2)) %>%
+  ggplot(aes(partial_r2, predictor)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = round(partial_r2, 2)), hjust = -0.15, size = 2.6) +
+  scale_x_continuous(limits = c(0, 0.45)) +
+  labs(title = "Partial R² (sensemakr)", x = NULL, y = NULL) +
+  theme_minimal(base_size = 8)
+
+split_df <- importance_full %>%
+  transmute(piece = paste(predictor, "(unique)"), r2 = dR2) %>%
+  bind_rows(tibble(piece = "shared by several", r2 = shared_r2)) %>%
+  mutate(piece = fct_reorder(piece, r2))
+
+split_plot <- ggplot(split_df, aes(x = "R²", y = r2, fill = piece)) +
+  geom_col(colour = "white", width = 0.6) +
+  scale_fill_manual(values = c("shared by several"      = "firebrick",
+                               "log_area (unique)"      = "steelblue",
+                               "grazing (unique)"       = "goldenrod",
+                               "year_isolated (unique)" = "darkseagreen",
+                               "altitude_m (unique)"    = "grey60",
+                               "log_dist (unique)"      = "grey75",
+                               "log_dist_larger (unique)" = "grey85"),
+                    breaks = c("shared by several", "log_area (unique)",
+                               "grazing (unique)", "year_isolated (unique)"),
+                    name = NULL) +
+  labs(title = paste0("Model R² = ", round(full_sum$r.squared, 2)),
+       x = NULL, y = NULL) +
+  theme_minimal(base_size = 8) +
+  theme(legend.position = "right")
+
+pr2_plot + split_plot + plot_layout(widths = c(1.3, 1))
+```
+:::
+
+:::: {.column width="40%"}
+**Left:** each predictor's partial R², the tightness of its partial regression plot. This is the ranking.
+
+**Right:** the model's R² cut into pieces. Only **`r round(100 * sum(importance_full$dR2) / full_sum$r.squared)`%** of the explained variance belongs to any one predictor. The other **`r round(100 * shared_r2 / full_sum$r.squared)`%** is **shared**, so the model cannot credit it to area or to grazing.
+
+::: callout-important
+**✅ This is the grazing collapse, as a picture**
+
+The big red block is why grazing was significant alone and not in the full model. Alone, grazing gets credit for everything it shares with area and the others. In the full model shared variance is credited to nobody, and grazing's own slice is thin.
+:::
+::::
+:::::
+
+## How Fragile Is a Partial Slope? · `sensemakr()` {.tight-code}
+
+:::::: columns
+::: {.column width="55%"}
+A partial slope only controls for what is **in** the model. `sensemakr` was built to ask: *how strong would a variable we did **not** measure have to be to wipe this slope out?*
+
+```{r multiple-regression-sens}
+area_sens <- sensemakr(reduced_model,
+                       treatment = "log_area",
+                       benchmark_covariates = "grazing",
+                       kd = 1)
+area_sens
+```
+:::
+
+:::: {.column width="45%"}
+**Robustness value = `r round(area_rv, 2)`.** An unmeasured variable would have to explain `r round(100 * area_rv)`% of the leftover variation in **both** area and abundance to push the area slope to zero, and `r round(100 * area_rv05)`% to make it non-significant.
+
+**Benchmark.** Suppose the missing variable were as tied to area and abundance as **grazing** is (`kd = 1`). The area slope would fall to **`r round(area_bound$adjusted_estimate, 2)`**, with a 95% CI from `r round(area_bound$adjusted_lower_CI, 1)` to `r round(area_bound$adjusted_upper_CI, 1)`.
+
+::: callout-warning
+**⚠️ What this says about the bird data**
+
+A variable like grazing could erase area's slope, the same way area erased grazing's. Grazing and area are tangled in these patches, and no amount of statistics untangles them. That takes the design fix from Part 5.
+:::
+::::
+::::::
+
+## Wrap-up
+
+Today you:
+
+- Extended the regression line to a **plane**, and fitted `r nrow(bird_df)` forest patches against six predictors at once
+- Watched four predictors that were significant alone collapse to **one** in the model together
+- Built a **partial slope** by hand from leftovers-on-leftovers, saw it as a **partial regression plot**, and said it out loud with its condition, units and CI
+- Measured each predictor's contribution with **`sensemakr::partial_r2()`**, and found most of the R² is shared
+- Tested groups of predictors with `anova(reduced, full)` and single ones with the t-tests in `summary()`
+- Diagnosed **collinearity** with `vif()`, and learned to say "these data cannot separate them" instead of "it has no effect"
+- Fitted a real **interaction** — fragmentation costs more where grazing is heavy
+- Turned a categorical predictor into **dummy variables**, and set the reference level on purpose with `fct_relevel()`
+- Compared models with **adjusted R²** and **AIC**, and ranked predictors by partial R², ΔR² and standardized slopes to decide what to keep
+- Asked `sensemakr()` how strong an unmeasured variable would have to be to erase the area slope
+
+## The Three Things to Carry Out of Here
+
+::::::::: columns
+::::: {.column width="50%"}
+::: callout-important
+**⚠️ R² always rises**
+
+Adding predictors can only increase plain R². Adjusted R² and AIC exist precisely because "explains more variance" is not the same as "is a better model."
+:::
+
+::: callout-note
+**✅ A partial slope is conditional**
+
+"What does area do among patches grazed the same amount?" Change what else is in the model and you have changed the question.
+
+Say the condition every time, and check the **partial regression plot** the slope came from.
+:::
+:::::
+
+::::: {.column width="50%"}
+::: callout-important
+**✅ Set your reference level**
+
+`factor()` sorts alphabetically. Your control is almost never first alphabetically — use `fct_relevel()` and make the output say what you meant.
+
+This is the habit that makes every ANOVA from Week 8 onward readable.
+:::
+
+::: callout-note
+**Up next — Analysis of Variance**
+
+What happens when **every** predictor is categorical, and why ANOVA and regression are the same machinery in different clothes.
+:::
+:::::
+:::::::::
+
+## Readings
+
+- **Quinn, G. P., & Keough, M. J.** (2002). *Experimental Design and Data Analysis for Biologists*, Ch. 6 — Multiple and Complex Regression. This lecture follows their Box 6-2 analysis of the Loyn data.
+- **Whitlock & Schluter**, Ch. 17 — Regression.
+- **Gotelli & Ellison**, Ch. 9 — Regression.
+- Loyn, R. H. (1987). Effects of patch area and habitat on bird abundances, species numbers and tree health in fragmented Victorian forests. In *Nature Conservation: The Role of Remnants of Native Vegetation*. Surrey Beatty & Sons.

@@ -1,0 +1,2251 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Bill Perry">
+<meta name="description" content="Community ordination on the Doubs River fish: why PCA fails on species data (double zeros), Bray–Curtis dissimilarity, how NMDS works (rank order, stress, Shepard diagram, choosing k), metaMDS() in vegan, hierarchical cluster analysis, PERMANOVA with adonis2(), multivariate dispersion with betadisper(), why ANOSIM is confused by dispersion, and fitting environmental vectors with envfit().">
+
+<title>Lecture: NMDS &amp; Cluster Analysis – UMD Biostatistics</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.png" rel="icon" type="image/png">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-447e42e69aaa9833c0ba1b986f430b20.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-80ed708e874069d3af5a84a176e848ae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-e43e126ad067a18b8d86db89ce4b5edb.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../../site_libs/bootstrap/bootstrap-80ed708e874069d3af5a84a176e848ae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../css/main.css">
+<link rel="stylesheet" href="../../css/site.css">
+<meta property="og:title" content="Lecture: NMDS &amp; Cluster Analysis – UMD Biostatistics">
+<meta property="og:description" content="Community ordination on the Doubs River fish: why PCA fails on species data (double zeros), Bray–Curtis dissimilarity, how NMDS works (rank order, stress, Shepard diagram, choosing k), metaMDS() in vegan, hierarchical cluster analysis, PERMANOVA with adonis2(), multivariate dispersion with betadisper(), why ANOSIM is confused by dispersion, and fitting environmental vectors with envfit().">
+<meta property="og:image" content="https://wlperry.github.io/ecostats_2026/images/twitter-card.png">
+<meta property="og:site_name" content="UMD Biostatistics">
+<meta property="og:image:height" content="418">
+<meta property="og:image:width" content="800">
+<meta name="twitter:title" content="Lecture: NMDS &amp; Cluster Analysis – UMD Biostatistics">
+<meta name="twitter:description" content="Community ordination on the Doubs River fish: why PCA fails on species data (double zeros), Bray–Curtis dissimilarity, how NMDS works (rank order, stress, Shepard diagram, choosing k), metaMDS() in vegan, hierarchical cluster analysis, PERMANOVA with adonis2(), multivariate dispersion with betadisper(), why ANOSIM is confused by dispersion, and fitting environmental vectors with envfit().">
+<meta name="twitter:image" content="https://wlperry.github.io/ecostats_2026/images/twitter-card.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+
+<body class="nav-sidebar docked quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item">Lecture: NMDS &amp; Cluster Analysis</li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Site">
+    <div class="pt-lg-2 mt-2 text-left sidebar-header">
+      <a href="../../index.html" class="sidebar-logo-link">
+      <img src="../../images/course-hex.png" alt="" class="sidebar-logo light-content py-0 d-lg-inline d-none">
+      <img src="../../images/course-hex.png" alt="" class="sidebar-logo dark-content py-0 d-lg-inline d-none">
+      </a>
+      <div class="sidebar-tools-main">
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+      </div>
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="https://wlperry.github.io/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">← Back to Homepage</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Course Information</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Schedule</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../setup.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Setup (before class 1)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../syllabus.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Syllabus</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../overview.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Overview</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../links.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Helpful Links</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../vignettes/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Vignettes</span></a>
+  </div>
+</li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+    <div class="quarto-alternate-formats"><h2>Other Formats</h2><ul><li><a href="nmds_cluster_analysis_lecture.docx"><i class="bi bi-file-word"></i>MS Word</a></li><li><a href="nmds_cluster_analysis_lecture.slides.html"><i class="bi bi-file-slides"></i>RevealJS</a></li></ul></div></div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Lecture: NMDS &amp; Cluster Analysis</h1>
+<p class="subtitle lead">Ordinating and testing communities</p>
+  <div class="quarto-categories">
+    <div class="quarto-category">Multivariate</div>
+    <div class="quarto-category">Ordination</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    Community ordination on the Doubs River fish: why PCA fails on species data (double zeros), Bray–Curtis dissimilarity, how NMDS works (rank order, stress, Shepard diagram, choosing k), metaMDS() in vegan, hierarchical cluster analysis, PERMANOVA with adonis2(), multivariate dispersion with betadisper(), why ANOSIM is confused by dispersion, and fitting environmental vectors with envfit().
+  </div>
+</div>
+
+
+<div class="quarto-title-meta">
+
+    <div>
+    <div class="quarto-title-meta-heading">Author</div>
+    <div class="quarto-title-meta-contents">
+             <p>Bill Perry </p>
+          </div>
+  </div>
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="part-1-from-traits-to-communities" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-1-from-traits-to-communities">Part 1 · From Traits to Communities</h2>
+</section>
+<section id="where-we-are" class="level2">
+<h2 class="anchored" data-anchor-id="where-we-are">Where We Are</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<section id="weeks-1314-pca" class="level3">
+<h3 class="anchored" data-anchor-id="weeks-1314-pca">Weeks 13–14: PCA</h3>
+<ul>
+<li>Continuous, correlated <strong>traits</strong> of one organism (crabs, cobra lilies).</li>
+<li>Standardize, rotate, read the axes.</li>
+<li><strong>RDA</strong>: a PCA whose axes must be explained by predictors.</li>
+<li>All of it rests on <strong>Euclidean</strong> distance and <strong>linear</strong> relationships.</li>
+</ul>
+</section>
+</div><div class="column" style="width:50%;">
+<section id="this-week-whole-communities" class="level3">
+<h3 class="anchored" data-anchor-id="this-week-whole-communities">This week: whole communities</h3>
+<ul>
+<li>The data are <strong>species × sites</strong>: how many of each species at each site.</li>
+<li>Most cells are <strong>zero</strong>. Species rise and fall along gradients; they are not linear.</li>
+<li>So we change three things:
+<ol type="1">
+<li>the <strong>distance</strong> (Bray–Curtis, not Euclidean)</li>
+<li>the <strong>ordination</strong> (NMDS, not PCA)</li>
+<li>the <strong>test</strong> (PERMANOVA, not ANOVA on scores)</li>
+</ol></li>
+<li>Plus <strong>cluster analysis</strong>: letting the data form the groups.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="meet-the-doubs" class="level2">
+<h2 class="anchored" data-anchor-id="meet-the-doubs">Meet the Doubs</h2>
+<div class="columns">
+<div class="column" style="width:38%;">
+<p><img src="images/doubs_river_saint_ursanne.jpg" class="img-fluid" style="width:3.4in" alt="The Doubs River flowing past a row of old houses at Saint-Ursanne, with wooded limestone hills behind."></p>
+<p><a href="https://commons.wikimedia.org/wiki/File:Saint-Ursanne_Le_Doubs_2.jpg" style="font-size: 0.6em;">Photo: Ymblanter, CC BY-SA 4.0, Wikimedia Commons</a></p>
+<p><img src="images/doubs_basin_map.png" class="img-fluid" style="width:3.4in" alt="Map of the Doubs River in eastern France and western Switzerland, running north-east from its source, looping back south-west past Besançon and Dole to the Saône."></p>
+<p><a href="https://commons.wikimedia.org/wiki/File:Bassin_du_Doubs.png" style="font-size: 0.6em;">Map: Bassin du Doubs, CC BY-SA 4.0, Wikimedia Commons (OpenStreetMap data)</a></p>
+</div><div class="column" style="width:62%;">
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/river_profile-1.png" class="img-fluid figure-img" alt="Altitude and fish species richness plotted against distance from the source for 29 Doubs River sites: altitude falls from over 900 m to under 200 m, while richness climbs from 1 species to more than 20, with a dip at sites 22 to 24." width="499"></p>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li>The Doubs runs <strong>453 km</strong> through the Jura, France and Switzerland, to the Saône.</li>
+<li>Verneaux (1973) sampled the fish at <strong>29 sites</strong> from source to mouth, plus <strong>11 environmental variables</strong> at each.</li>
+<li>Richness climbs from 1 species at the source to 26, but <strong>dips at sites 22–24</strong>. Keep an eye on them.</li>
+</ul>
+</div>
+</div>
+</section>
+<section id="the-fish-who-lives-where" class="level2">
+<h2 class="anchored" data-anchor-id="the-fish-who-lives-where">The Fish: Who Lives Where</h2>
+<div class="columns">
+<div class="column" style="width:32%;">
+<p><img src="images/bullhead_cottus_gobio.jpg" class="img-fluid" style="width:2.6in" alt="A mottled brown bullhead, a small flat-headed bottom fish, resting on a stony stream bed."></p>
+<p><a href="https://commons.wikimedia.org/wiki/File:Cottus_gobio_(in_situ).jpg" style="font-size: 0.6em;">Bullhead (<em>Cottus gobio</em>). Photo: Hans Hillewaert, CC BY-SA 4.0, Wikimedia Commons</a></p>
+<p><img src="images/common_bream_abramis_brama.jpg" class="img-fluid" style="width:2.6in" alt="A deep-bodied silver common bream swimming over gravel."></p>
+<p><a href="https://commons.wikimedia.org/wiki/File:Abramis_brama_Hungary.jpg" style="font-size: 0.6em;">Common bream (<em>Abramis brama</em>). Photo: Harka Ákos, CC BY 3.0, Wikimedia Commons</a></p>
+</div><div class="column" style="width:68%;">
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/fish_tiles-1.png" class="img-fluid figure-img" alt="Tile plot of abundance class (0 to 5) for each of 27 fish species at 29 sites ordered from source to mouth. Trout, bullhead, minnow and loach occupy the upstream sites; bream, roach, bleak and perch occupy the downstream sites; most cells are empty." width="537"></p>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li>Abundance is scored in <strong>classes 0–5</strong>, not counts. <strong>52%</strong> of the cells are <strong>0</strong>.</li>
+<li>Trout and bullhead at the top; bream, roach and bleak at the bottom. Species <strong>replace</strong> each other along the river.</li>
+</ul>
+</div>
+</div>
+</section>
+<section id="the-27-species" class="level2">
+<h2 class="anchored" data-anchor-id="the-27-species">The 27 Species</h2>
+<div class="compact-table">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 7%">
+<col style="width: 22%">
+<col style="width: 20%">
+<col style="width: 7%">
+<col style="width: 22%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Code</th>
+<th>Species</th>
+<th>Common name</th>
+<th>Code</th>
+<th>Species</th>
+<th>Common name</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>CHA</td>
+<td><em>Cottus gobio</em></td>
+<td>bullhead</td>
+<td>BRO</td>
+<td><em>Esox lucius</em></td>
+<td>pike</td>
+</tr>
+<tr class="even">
+<td>TRU</td>
+<td><em>Salmo trutta</em></td>
+<td>brown trout</td>
+<td>PER</td>
+<td><em>Perca fluviatilis</em></td>
+<td>perch</td>
+</tr>
+<tr class="odd">
+<td>VAI</td>
+<td><em>Phoxinus phoxinus</em></td>
+<td>minnow</td>
+<td>BOU</td>
+<td><em>Rhodeus amarus</em></td>
+<td>bitterling</td>
+</tr>
+<tr class="even">
+<td>LOC</td>
+<td><em>Barbatula barbatula</em></td>
+<td>stone loach</td>
+<td>PSO</td>
+<td><em>Lepomis gibbosus</em></td>
+<td>pumpkinseed</td>
+</tr>
+<tr class="odd">
+<td>OMB</td>
+<td><em>Thymallus thymallus</em></td>
+<td>grayling</td>
+<td>ROT</td>
+<td><em>Scardinius erythrophthalmus</em></td>
+<td>rudd</td>
+</tr>
+<tr class="even">
+<td>BLA</td>
+<td><em>Telestes souffia</em></td>
+<td>souffia</td>
+<td>CAR</td>
+<td><em>Cyprinus carpio</em></td>
+<td>common carp</td>
+</tr>
+<tr class="odd">
+<td>HOT</td>
+<td><em>Chondrostoma nasus</em></td>
+<td>common nase</td>
+<td>TAN</td>
+<td><em>Tinca tinca</em></td>
+<td>tench</td>
+</tr>
+<tr class="even">
+<td>TOX</td>
+<td><em>Parachondrostoma toxostoma</em></td>
+<td>soiffe</td>
+<td>BCO</td>
+<td><em>Abramis brama</em></td>
+<td>common bream</td>
+</tr>
+<tr class="odd">
+<td>VAN</td>
+<td><em>Leuciscus leuciscus</em></td>
+<td>dace</td>
+<td>PCH</td>
+<td><em>Ameiurus melas</em></td>
+<td>black bullhead</td>
+</tr>
+<tr class="even">
+<td>CHE</td>
+<td><em>Squalius cephalus</em></td>
+<td>chub</td>
+<td>GRE</td>
+<td><em>Gymnocephalus cernua</em></td>
+<td>ruffe</td>
+</tr>
+<tr class="odd">
+<td>BAR</td>
+<td><em>Barbus barbus</em></td>
+<td>barbel</td>
+<td>GAR</td>
+<td><em>Rutilus rutilus</em></td>
+<td>roach</td>
+</tr>
+<tr class="even">
+<td>SPI</td>
+<td><em>Alburnoides bipunctatus</em></td>
+<td>spirlin</td>
+<td>BBO</td>
+<td><em>Blicca bjoerkna</em></td>
+<td>white bream</td>
+</tr>
+<tr class="odd">
+<td>GOU</td>
+<td><em>Gobio gobio</em></td>
+<td>gudgeon</td>
+<td>ABL</td>
+<td><em>Alburnus alburnus</em></td>
+<td>bleak</td>
+</tr>
+<tr class="even">
+<td></td>
+<td></td>
+<td></td>
+<td>ANG</td>
+<td><em>Anguilla anguilla</em></td>
+<td>eel</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The codes are the French common names (TRU = <em>truite</em>, BRO = <em>brochet</em>, GAR = <em>gardon</em>). The original survey had 30 sites; the one with no fish was dropped, so the file has 29, renumbered. <a href="data/DoubsSpe.csv" class="btn btn-primary" download="DoubsSpe.csv">📥 DoubsSpe.csv</a> <a href="data/DoubsEnv.csv" class="btn btn-primary" download="DoubsEnv.csv">📥 DoubsEnv.csv</a> <a href="scripts/21_nmds_cluster_analysis.R" class="btn btn-primary" download="21_nmds_cluster_analysis.R">📥 Script skeleton</a></p>
+</section>
+<section id="part-2-why-not-pca" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-2-why-not-pca">Part 2 · Why Not PCA?</h2>
+</section>
+<section id="the-double-zero-problem-on-real-fish" class="level2">
+<h2 class="anchored" data-anchor-id="the-double-zero-problem-on-real-fish">The Double-Zero Problem, on Real Fish</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># site 1: the source. site 22: a polluted site</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>fish[<span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">22</span>), <span class="fu">colSums</span>(fish[<span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">22</span>), ]) <span class="sc">&gt;</span> <span class="dv">0</span>]</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="do">## # A tibble: 2 × 4</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="do">##     TRU   CHE   GAR   ABL</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="do">##   &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="do">## 1     3     0     0     0</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="do">## 2     0     1     1     2</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="co"># species missing from BOTH</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="fu">sum</span>(fish[<span class="dv">1</span>, ] <span class="sc">==</span> <span class="dv">0</span> <span class="sc">&amp;</span> fish[<span class="dv">22</span>, ] <span class="sc">==</span> <span class="dv">0</span>)</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="do">## [1] 23</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="co"># distance from site 1 to sites 2 and 22</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="fu">as.matrix</span>(fish_euc)[<span class="dv">1</span>, <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">22</span>)]    <span class="co"># Euclidean</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="do">##        2       22 </span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="do">## 5.385165 3.872983</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="fu">as.matrix</span>(fish_bray)[<span class="dv">1</span>, <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">22</span>)]   <span class="co"># Bray-Curtis</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="do">##   2  22 </span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a><span class="do">## 0.6 1.0</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div><div class="column" style="width:50%;">
+<section id="shared-absence-is-not-shared-biology" class="level3">
+<h3 class="anchored" data-anchor-id="shared-absence-is-not-shared-biology">Shared absence is not shared biology</h3>
+<ul>
+<li>Sites 1 and 22 share <strong>no species at all</strong>, but both lack the same 23 species.</li>
+<li><strong>Euclidean</strong> distance counts each shared zero as agreement. Of all 28 sites, the one it puts <strong>closest</strong> to the source spring is polluted site <strong>22</strong> (3.9), closer than the next site downstream (5.4).</li>
+<li><strong>Bray–Curtis</strong> ignores joint absences. Sites 1 and 22 are <strong>completely different</strong> (1); sites 1 and 2 share trout (0.6).</li>
+</ul>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+Note
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Week 13 introduced this problem. PCA is built on Euclidean distance, so it inherits it.</p>
+</div>
+</div>
+</section>
+</div>
+</div>
+</section>
+<section id="what-pca-does-with-the-fish" class="level2">
+<h2 class="anchored" data-anchor-id="what-pca-does-with-the-fish">What PCA Does With the Fish</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/pca_vs_nmds-1.png" class="img-fluid figure-img" alt="Two ordinations of the 29 Doubs sites joined in river order and coloured by distance from source. In the PCA the gradient folds back on itself and the species-poor source site 1 sits beside polluted sites 22 to 24. In the NMDS the sites run in order from the source on the left to the mouth on the right, with 22 to 24 pulled away below." width="422"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:50%;">
+<section id="same-29-sites-two-maps" class="level3">
+<h3 class="anchored" data-anchor-id="same-29-sites-two-maps">Same 29 sites, two maps</h3>
+<ul>
+<li>The line joins the sites <strong>in river order</strong>.</li>
+<li><strong>PCA</strong>: the gradient bends back on itself, and site 1 lands <strong>next to 22–24</strong>, because all four are species-poor. Sharing absences makes them look alike.</li>
+<li><strong>NMDS</strong> on Bray–Curtis: the sites run from source to mouth, and 22–24 sit apart. They are odd for a <strong>different</strong> reason, which we will find in Part 10.</li>
+<li>The PCA’s PC1 still holds 65.6% of the variance. A big percentage does not make a map right.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="part-3-braycurtis-dissimilarity" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-3-braycurtis-dissimilarity">Part 3 · Bray–Curtis Dissimilarity</h2>
+</section>
+<section id="braycurtis-by-hand" class="level2">
+<h2 class="anchored" data-anchor-id="braycurtis-by-hand">Bray–Curtis, By Hand</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<p><span class="math display">\[BC_{jk} = \frac{\sum_i |y_{ij} - y_{ik}|}{\sum_i (y_{ij} + y_{ik})}\]</span></p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>fish[<span class="fu">c</span>(<span class="dv">5</span>, <span class="dv">6</span>), <span class="fu">colSums</span>(fish[<span class="fu">c</span>(<span class="dv">5</span>, <span class="dv">6</span>), ]) <span class="sc">&gt;</span> <span class="dv">0</span>]</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="do">## # A tibble: 2 × 11</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="do">##     TRU   VAI   LOC   VAN   CHE   GOU   BRO   PER   ROT   TAN   GAR</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="do">##   &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt;</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="do">## 1     2     3     2     5     2     2     4     4     2     3     5</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="do">## 2     3     4     5     1     2     1     1     1     0     2     1</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>two <span class="ot">&lt;-</span> fish[<span class="fu">c</span>(<span class="dv">5</span>, <span class="dv">6</span>), ]</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="fu">sum</span>(<span class="fu">abs</span>(two[<span class="dv">1</span>, ] <span class="sc">-</span> two[<span class="dv">2</span>, ])) <span class="sc">/</span> <span class="fu">sum</span>(two)</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="do">## [1] 0.4181818</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="fu">vegdist</span>(two, <span class="at">method =</span> <span class="st">"bray"</span>)</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="do">##           1</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a><span class="do">## 2 0.4181818</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div><div class="column" style="width:50%;">
+<section id="read-it-as-how-much-would-have-to-move" class="level3">
+<h3 class="anchored" data-anchor-id="read-it-as-how-much-would-have-to-move">Read it as “how much would have to move?”</h3>
+<ul>
+<li><strong>Top</strong>: for each species, how far apart the two sites are. Species absent from both add <strong>0</strong>.</li>
+<li><strong>Bottom</strong>: everything at both sites together.</li>
+<li>Sites 5 and 6: 23 / 55 = <strong>0.418</strong>.</li>
+<li>0 = identical communities. 1 = no species in common.</li>
+<li>Abundant species weigh more than rare ones. For presence/absence data, the same formula is <strong>Sørensen</strong>; <code>vegdist(x, "bray", binary = TRUE)</code>.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="the-whole-matrix" class="level2">
+<h2 class="anchored" data-anchor-id="the-whole-matrix">The Whole Matrix</h2>
+<div class="columns">
+<div class="column" style="width:58%;">
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/bc_heatmap-1.png" class="img-fluid figure-img" alt="Heat map of Bray–Curtis dissimilarity between all 29 Doubs sites in river order. Neighbouring sites are similar (pale) along the diagonal; upstream and downstream sites are very different (dark), and sites 22 to 24 form a dark cross where they differ from almost everything." width="460"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:42%;">
+<section id="what-nmds-will-be-handed" class="level3">
+<h3 class="anchored" data-anchor-id="what-nmds-will-be-handed">What NMDS will be handed</h3>
+<ul>
+<li>29 sites give 406 pairs: <strong>one number per pair</strong>.</li>
+<li>Pale along the diagonal: neighbours are alike. Dark corners: the source and the mouth share nothing.</li>
+<li>The dark <strong>cross at 22–24</strong>: these sites differ from almost everything.</li>
+<li>From here on, every method works on this matrix, <strong>not</strong> on the species table.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="part-4-how-nmds-works" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-4-how-nmds-works">Part 4 · How NMDS Works</h2>
+</section>
+<section id="the-idea-keep-the-order-not-the-distances" class="level2">
+<h2 class="anchored" data-anchor-id="the-idea-keep-the-order-not-the-distances">The Idea: Keep the Order, Not the Distances</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<section id="non-metric-multidimensional-scaling" class="level3">
+<h3 class="anchored" data-anchor-id="non-metric-multidimensional-scaling">Non-metric multidimensional scaling</h3>
+<ol type="1">
+<li>Compute the dissimilarity matrix (Bray–Curtis).</li>
+<li>Choose <strong>k</strong> dimensions, usually 2.</li>
+<li>Put the sites down <strong>at random</strong>.</li>
+<li>Compare the map distances with the dissimilarities by <strong>rank</strong>: is the most different pair the farthest apart, the second most different the second farthest, and so on?</li>
+<li>Measure the mismatch, the <strong>stress</strong>, and nudge the points to lower it. Repeat until it stops falling.</li>
+<li>Restart from many random maps and keep the best, so you do not get stuck in a <strong>local minimum</strong>.</li>
+</ol>
+</section>
+</div><div class="column" style="width:50%;">
+<section id="why-non-metric" class="level3">
+<h3 class="anchored" data-anchor-id="why-non-metric">Why “non-metric”</h3>
+<ul>
+<li>PCA keeps the actual <strong>distances</strong> (Euclidean).</li>
+<li>NMDS keeps only their <strong>rank order</strong>. A dissimilarity of 0.9 vs 0.8 just has to be “farther”, not “12% farther”.</li>
+<li>That suits Bray–Curtis: past about 0.8 every pair of sites is “nearly nothing in common” and the exact number means little.</li>
+<li>The price: <strong>no eigenvalues</strong>, no “% variance” per axis, and the answer depends on the random start.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="from-a-random-start-to-a-map" class="level2">
+<h2 class="anchored" data-anchor-id="from-a-random-start-to-a-map">From a Random Start to a Map</h2>
+<div class="scaling-fig">
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/random_vs_final-1.png" class="img-fluid figure-img" alt="Two maps of the 29 Doubs sites coloured by distance from source. The random starting configuration is scattered with no pattern and has stress 0.44; the final NMDS has the sites ordered from source to mouth with stress 0.07." width="768"></p>
+</figure>
+</div>
+</div>
+</div>
+</div>
+<p>The algorithm moves the points from the left map to the right one, step by step. The stress falls from <strong>0.44</strong> to <strong>0.074</strong>. It has never been told where the sites are on the river; the order on the right comes from the fish alone.</p>
+</section>
+<section id="stress-and-the-shepard-diagram" class="level2">
+<h2 class="anchored" data-anchor-id="stress-and-the-shepard-diagram">Stress and the Shepard Diagram</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">stressplot</span>(fish_nmds)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/shepard-1.png" class="img-fluid figure-img" alt="Shepard diagram for the Doubs NMDS: ordination distance plotted against Bray–Curtis dissimilarity for all 406 site pairs, with a red stepped monotone line that the points follow closely. Non-metric fit R-squared is 0.995." width="384"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:50%;">
+<section id="one-point-per-pair-of-sites" class="level3">
+<h3 class="anchored" data-anchor-id="one-point-per-pair-of-sites">One point per pair of sites</h3>
+<ul>
+<li><strong>x</strong>: Bray–Curtis dissimilarity. <strong>y</strong>: distance on the NMDS map.</li>
+<li>The red <strong>step line</strong> is the best line that only goes up (a monotone regression). Stress measures how far the points sit from it.</li>
+<li>Here stress = <strong>0.074</strong>: tight around the line.</li>
+</ul>
+</section>
+<section id="clarkes-1993-rules-of-thumb" class="level3">
+<h3 class="anchored" data-anchor-id="clarkes-1993-rules-of-thumb">Clarke’s (1993) rules of thumb</h3>
+<div class="compact-table">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Stress</th>
+<th>Reading</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>&lt; 0.05</td>
+<td>excellent</td>
+</tr>
+<tr class="even">
+<td>0.05–0.10</td>
+<td>good: safe to interpret</td>
+</tr>
+<tr class="odd">
+<td>0.10–0.20</td>
+<td>usable, don’t trust fine detail</td>
+</tr>
+<tr class="even">
+<td>&gt; 0.20</td>
+<td>doubtful; try more dimensions</td>
+</tr>
+<tr class="odd">
+<td>&gt; 0.30</td>
+<td>close to random</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+</div>
+</section>
+<section id="how-many-dimensions" class="level2">
+<h2 class="anchored" data-anchor-id="how-many-dimensions">How Many Dimensions?</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>stress_k <span class="ot">&lt;-</span> <span class="fu">map_dbl</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>, \(k) {</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">metaMDS</span>(fish, <span class="at">distance =</span> <span class="st">"bray"</span>, <span class="at">k =</span> k,</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>          <span class="at">trymax =</span> <span class="dv">50</span>, <span class="at">trace =</span> <span class="dv">0</span>)<span class="sc">$</span>stress</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>})</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">k =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>, <span class="at">stress =</span> stress_k) <span class="sc">%&gt;%</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(k, stress)) <span class="sc">+</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>() <span class="sc">+</span> <span class="fu">geom_point</span>() <span class="sc">+</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.2</span>),</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>             <span class="at">linetype =</span> <span class="st">"dashed"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/stress_k-1.png" class="img-fluid figure-img" alt="Stress against number of NMDS dimensions for the Doubs fish: 0.20 with one dimension, 0.07 with two, then small gains with three and four." width="384"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:50%;">
+<section id="a-scree-plot-for-stress" class="level3">
+<h3 class="anchored" data-anchor-id="a-scree-plot-for-stress">A scree plot for stress</h3>
+<ul>
+<li>Stress always falls as <strong>k</strong> grows; more room makes the map easier to fit.</li>
+<li>One dimension: <strong>0.2</strong>. Two: <strong>0.074</strong>. Three: 0.043.</li>
+<li>The big drop is from 1 to 2, and 2 is already “good”. Keep <strong>k = 2</strong>.</li>
+<li>Unlike PCA, a 3-D NMDS is <strong>not</strong> the 2-D one plus an extra axis. It is a different fit, and its first two axes can differ.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="part-5-nmds-in-vegan" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-5-nmds-in-vegan">Part 5 · NMDS in vegan</h2>
+</section>
+<section id="running-nmds-metamds" class="level2">
+<h2 class="anchored" data-anchor-id="running-nmds-metamds">Running NMDS: <code>metaMDS()</code></h2>
+<div class="columns">
+<div class="column" style="width:55%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>fish_nmds <span class="ot">&lt;-</span> <span class="fu">metaMDS</span>(fish, <span class="at">distance =</span> <span class="st">"bray"</span>,</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>                     <span class="at">k =</span> <span class="dv">2</span>, <span class="at">trymax =</span> <span class="dv">100</span>)</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>fish_nmds</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<pre><code>## global Multidimensional Scaling using monoMDS
+## 
+## Data:     fish 
+## Distance: bray 
+## 
+## Dimensions: 2 
+## Stress:     0.0737622 
+## Stress type 1, weak ties
+## Best solution was repeated 2 times in 20 tries</code></pre>
+</div>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+Warning
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Do <strong>not</strong> add a constant (like <code>+ 0.1</code>) to get rid of zeros. It turns every shared absence into a shared presence, the exact problem Bray–Curtis was chosen to avoid. A site with <strong>no</strong> species at all is the only thing to remove.</p>
+</div>
+</div>
+</div><div class="column" style="width:45%;">
+<section id="what-metamds-does-for-you" class="level3">
+<h3 class="anchored" data-anchor-id="what-metamds-does-for-you">What <code>metaMDS()</code> does for you</h3>
+<ul>
+<li>Takes the <strong>species table</strong> and computes Bray–Curtis itself.</li>
+<li>Checks whether to transform: square-root if the largest value is over 50, Wisconsin double standardization if over 9. With classes 0–5, it does <strong>neither</strong>.</li>
+<li>Runs <strong><code>trymax</code></strong> random starts and keeps the best; “best solution repeated” means two starts found it.</li>
+<li><strong>Centres</strong> the result and rotates it so NMDS1 is the main direction of spread. That is the only sense in which axis 1 is “first”.</li>
+<li>Adds <strong>species scores</strong>: each species placed at the weighted average of the sites where it occurs.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="the-nmds-map" class="level2">
+<h2 class="anchored" data-anchor-id="the-nmds-map">The NMDS Map</h2>
+<div class="columns">
+<div class="column" style="width:62%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>nmds_df <span class="ot">&lt;-</span> <span class="fu">as_tibble</span>(<span class="fu">scores</span>(fish_nmds, <span class="at">display =</span> <span class="st">"sites"</span>)) <span class="sc">%&gt;%</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">bind_cols</span>(doubs_env)</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>spp_df <span class="ot">&lt;-</span> <span class="fu">as_tibble</span>(<span class="fu">scores</span>(fish_nmds, <span class="at">display =</span> <span class="st">"species"</span>),</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>                    <span class="at">rownames =</span> <span class="st">"species"</span>)</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(nmds_df, <span class="fu">aes</span>(NMDS1, NMDS2)) <span class="sc">+</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="at">data =</span> spp_df, <span class="fu">aes</span>(<span class="at">label =</span> species),</span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>            <span class="at">colour =</span> <span class="st">"grey55"</span>, <span class="at">size =</span> <span class="fl">2.5</span>) <span class="sc">+</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="fu">aes</span>(<span class="at">colour =</span> reach), <span class="at">size =</span> <span class="fl">2.5</span>) <span class="sc">+</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text_repel</span>(<span class="fu">aes</span>(<span class="at">label =</span> site), <span class="at">size =</span> <span class="fl">2.2</span>) <span class="sc">+</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">coord_fixed</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/nmds_map-1.png" class="img-fluid figure-img" alt="NMDS of the 29 Doubs sites coloured by river reach, with grey species codes at their weighted-average positions. Upstream sites and trout, bullhead and minnow are on the left; downstream sites and bream, roach and bleak are on the right." width="518"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:38%;">
+<section id="how-to-read-it" class="level3">
+<h3 class="anchored" data-anchor-id="how-to-read-it">How to read it</h3>
+<ul>
+<li><strong>Close = similar communities.</strong> Distance is the only thing that matters.</li>
+<li>The axes have <strong>no units</strong> and no “% variance”. Don’t label them with one.</li>
+<li>The species codes sit where they are most abundant: <strong>TRU</strong>, <strong>CHA</strong>, <strong>VAI</strong> on the upstream side; <strong>BCO</strong>, <strong>GAR</strong>, <strong>ABL</strong> downstream.</li>
+<li>Sites 22–24 sit below the main sequence: downstream in position, but missing many downstream species.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="part-6-cluster-analysis" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-6-cluster-analysis">Part 6 · Cluster Analysis</h2>
+</section>
+<section id="letting-the-data-make-the-groups" class="level2">
+<h2 class="anchored" data-anchor-id="letting-the-data-make-the-groups">Letting the Data Make the Groups</h2>
+<div class="columns">
+<div class="column" style="width:58%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>fish_clust <span class="ot">&lt;-</span> <span class="fu">hclust</span>(fish_bray,</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>                     <span class="at">method =</span> <span class="st">"average"</span>)</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(fish_clust, <span class="at">hang =</span> <span class="sc">-</span><span class="dv">1</span>, <span class="at">cex =</span> <span class="fl">0.7</span>,</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>     <span class="at">main =</span> <span class="cn">NULL</span>, <span class="at">xlab =</span> <span class="st">""</span>, <span class="at">sub =</span> <span class="st">""</span>)</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="fu">rect.hclust</span>(fish_clust, <span class="at">k =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/dendrogram-1.png" class="img-fluid figure-img" alt="Dendrogram from average-linkage clustering of Bray–Curtis dissimilarities among the 29 sites, with three groups boxed: a mainly upstream group, a mid- and downstream group, and a small group of sites 22, 23 and 24." width="480"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:42%;">
+<section id="hierarchical-clustering" class="level3">
+<h3 class="anchored" data-anchor-id="hierarchical-clustering">Hierarchical clustering</h3>
+<ul>
+<li>Start with each site alone. Join the two most similar; repeat until everything is one group.</li>
+<li><strong>Average linkage</strong> (UPGMA): the distance between two groups is the average of all the pairs between them.</li>
+<li>The <strong>height</strong> of a join is the dissimilarity at which it happened.</li>
+<li>Cut the tree at <strong>k</strong> groups with <code>cutree()</code>. Here <code>k = 3</code>.</li>
+<li>Other linkages (single, complete, <code>ward.D2</code>) can give different trees. Say which you used.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="clusters-on-the-map" class="level2">
+<h2 class="anchored" data-anchor-id="clusters-on-the-map">Clusters on the Map</h2>
+<div class="columns">
+<div class="column" style="width:58%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>nmds_df <span class="ot">&lt;-</span> nmds_df <span class="sc">%&gt;%</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">cluster =</span> <span class="fu">factor</span>(<span class="fu">cutree</span>(fish_clust, <span class="at">k =</span> <span class="dv">3</span>)))</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>hulls <span class="ot">&lt;-</span> nmds_df <span class="sc">%&gt;%</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(cluster) <span class="sc">%&gt;%</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">slice</span>(<span class="fu">chull</span>(NMDS1, NMDS2))</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(nmds_df, <span class="fu">aes</span>(NMDS1, NMDS2, <span class="at">colour =</span> cluster)) <span class="sc">+</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_polygon</span>(<span class="at">data =</span> hulls, <span class="fu">aes</span>(<span class="at">fill =</span> cluster),</span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>               <span class="at">alpha =</span> <span class="fl">0.15</span>) <span class="sc">+</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> site), <span class="at">size =</span> <span class="dv">3</span>) <span class="sc">+</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">coord_fixed</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/clusters_on_nmds-1.png" class="img-fluid figure-img" alt="The NMDS map with sites coloured by their cluster from the dendrogram and outlined with convex hulls: an upstream cluster on the left, a large mid- and downstream cluster across the top right, and sites 22 to 24 as a separate cluster at the bottom." width="480"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:42%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(<span class="at">cluster =</span> nmds_df<span class="sc">$</span>cluster,</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>      <span class="at">reach =</span> nmds_df<span class="sc">$</span>reach)</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="do">##        reach</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a><span class="do">## cluster Upstream Midstream Downstream</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="do">##       1        8         4          0</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="do">##       2        1         6          7</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a><span class="do">##       3        0         0          3</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<ul>
+<li>The tree and the NMDS were computed separately, from the same matrix, and they <strong>agree</strong>.</li>
+<li>The clusters do <strong>not</strong> match our three reaches. Those were cut at 100 and 250 km <strong>by us</strong>. The fish draw the upstream boundary in a slightly different place.</li>
+<li>And the fish put <strong>22–24</strong> in a group of their own.</li>
+</ul>
+</div>
+</div>
+</section>
+<section id="part-7-permanova" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-7-permanova">Part 7 · PERMANOVA</h2>
+</section>
+<section id="testing-groups-with-a-distance-matrix" class="level2 dense">
+<h2 class="dense anchored" data-anchor-id="testing-groups-with-a-distance-matrix">Testing Groups With a Distance Matrix</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<section id="the-question" class="level3">
+<h3 class="anchored" data-anchor-id="the-question">The question</h3>
+<p>Do fish communities differ among the three reaches?</p>
+<ul>
+<li><strong>H₀</strong>: the reaches have the same community <strong>centroid</strong>.</li>
+<li>With one response we would run an ANOVA. With 27 species and Bray–Curtis distances, we run <strong>PERMANOVA</strong> (Anderson 2001).</li>
+<li>Last week: the same test on the cobra lilies, with <strong>Euclidean</strong> distance. Today only the distance changes.</li>
+</ul>
+</section>
+<section id="how-it-works" class="level3">
+<h3 class="anchored" data-anchor-id="how-it-works">How it works</h3>
+<ol type="1">
+<li>Split the squared dissimilarities into <strong>within-group</strong> and <strong>between-group</strong> sums of squares, as an ANOVA does.</li>
+<li>Form a <strong>pseudo-<em>F</em></strong> from them.</li>
+<li><strong>Shuffle</strong> the reach labels many times and recompute <em>F</em> each time.</li>
+<li><em>p</em> = the share of shuffled <em>F</em>s at least as large as the real one.</li>
+</ol>
+</section>
+</div><div class="column" style="width:50%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>fish_perm <span class="ot">&lt;-</span> <span class="fu">adonis2</span>(fish <span class="sc">~</span> reach,</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>                     <span class="at">data =</span> doubs_env,</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>                     <span class="at">method =</span> <span class="st">"bray"</span>,</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>                     <span class="at">permutations =</span> <span class="dv">999</span>)</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>fish_perm</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="do">## Permutation test for adonis under reduced model</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="do">## Permutation: free</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a><span class="do">## Number of permutations: 999</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a><span class="do">## adonis2(formula = fish ~ reach, data = doubs_env, permutations = 999, method = "bray")</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a><span class="do">##          Df SumOfSqs      R2      F Pr(&gt;F)    </span></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a><span class="do">## Model     2   2.8271 0.41809 9.3401  0.001 ***</span></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a><span class="do">## Residual 26   3.9349 0.58191                  </span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a><span class="do">## Total    28   6.7621 1.00000                  </span></span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a><span class="do">## ---</span></span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a><span class="do">## Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<ul>
+<li>Reach explains <strong>R² = 0.42</strong> of the Bray–Curtis variation: pseudo-<em>F</em> = 9.34, <em>p</em> = 0.001.</li>
+<li>The formula works like <code>lm()</code>: you can add factors, covariates and interactions.</li>
+</ul>
+</div>
+</div>
+</section>
+<section id="the-null-distribution-is-real" class="level2">
+<h2 class="anchored" data-anchor-id="the-null-distribution-is-real">The Null Distribution Is Real</h2>
+<div class="columns">
+<div class="column" style="width:55%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>perm_null <span class="ot">&lt;-</span> <span class="fu">permustats</span>(fish_perm)<span class="sc">$</span>permutations[, <span class="dv">1</span>]</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(<span class="fu">tibble</span>(<span class="at">F =</span> perm_null), <span class="fu">aes</span>(F)) <span class="sc">+</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">30</span>, <span class="at">fill =</span> <span class="st">"grey70"</span>) <span class="sc">+</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_vline</span>(<span class="at">xintercept =</span> perm_F, <span class="at">colour =</span> <span class="st">"red"</span>) <span class="sc">+</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"pseudo-F with shuffled labels"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/perm_null-1.png" class="img-fluid figure-img" alt="Histogram of 999 pseudo-F values from shuffled reach labels, nearly all below 3, with a red line at the observed pseudo-F of 9.34 far to the right." width="422"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:45%;">
+<section id="no-table-no-assumption-of-normality" class="level3">
+<h3 class="anchored" data-anchor-id="no-table-no-assumption-of-normality">No table, no assumption of normality</h3>
+<ul>
+<li>Each bar is pseudo-<em>F</em> from one shuffle of the reach labels: what <em>F</em> looks like when reach means nothing.</li>
+<li>The largest of the 999 is 4.05. The real one is <strong>9.34</strong>.</li>
+<li>None reached it, so <em>p</em> = (0 + 1) / (999 + 1) = <strong>0.001</strong>. That is the <strong>smallest</strong> <em>p</em> 999 permutations can give; report it as <em>p</em> = 0.001, not <em>p</em> = 0.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="which-reaches-differ" class="level2">
+<h2 class="anchored" data-anchor-id="which-reaches-differ">Which Reaches Differ?</h2>
+<div class="columns">
+<div class="column" style="width:55%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(pairwiseAdonis)   <span class="co"># GitHub only, see last week</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>pair_tests <span class="ot">&lt;-</span> <span class="fu">pairwise.adonis</span>(fish, doubs_env<span class="sc">$</span>reach,</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>                              <span class="at">sim.method =</span> <span class="st">"bray"</span>,</span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>                              <span class="at">p.adjust.m =</span> <span class="st">"holm"</span>,</span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>                              <span class="at">perm =</span> <span class="dv">999</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div><div class="column" style="width:45%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>pair_tests <span class="sc">%&gt;%</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(pairs, R2, p.adjusted) <span class="sc">%&gt;%</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">R2 =</span> <span class="fu">round</span>(R2, <span class="dv">2</span>))</span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="do">##                     pairs   R2 p.adjusted</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a><span class="do">## 1   Upstream vs Midstream 0.15      0.030</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a><span class="do">## 2  Upstream vs Downstream 0.46      0.003</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a><span class="do">## 3 Midstream vs Downstream 0.36      0.003</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<ul>
+<li>No Tukey test here. <code>pairwise.adonis()</code> runs the PERMANOVA again on each <strong>pair</strong> and Holm-adjusts the three <em>p</em>-values. Read <code>p.adjusted</code>, not its <code>sig</code> column.</li>
+<li>Upstream vs downstream differ the most (R² = 0.46), as the map suggests.</li>
+<li>Last week you used it on Euclidean distance; here it is Bray–Curtis.</li>
+</ul>
+</div>
+</div>
+</section>
+<section id="part-8-dispersion-permanovas-catch" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-8-dispersion-permanovas-catch">Part 8 · Dispersion: PERMANOVA’s Catch</h2>
+</section>
+<section id="location-or-spread" class="level2">
+<h2 class="anchored" data-anchor-id="location-or-spread">Location or Spread?</h2>
+<div class="columns">
+<div class="column" style="width:55%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>fish_disp <span class="ot">&lt;-</span> <span class="fu">betadisper</span>(fish_bray, doubs_env<span class="sc">$</span>reach)</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="fu">permutest</span>(fish_disp, <span class="at">permutations =</span> <span class="dv">999</span>)</span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="do">## Permutation test for homogeneity of multivariate dispersions</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a><span class="do">## Permutation: free</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a><span class="do">## Number of permutations: 999</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a><span class="do">## Response: Distances</span></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a><span class="do">##           Df  Sum Sq  Mean Sq      F N.Perm Pr(&gt;F)</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a><span class="do">## Groups     2 0.01394 0.006971 0.1524    999  0.858</span></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a><span class="do">## Residuals 26 1.18966 0.045756</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a><span class="fu">boxplot</span>(fish_disp, <span class="at">ylab =</span> <span class="st">"Distance to centroid"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/betadisper-1.png" class="img-fluid figure-img" alt="Box plots of each site's distance to its reach centroid: the three reaches have similar spreads, medians near 0.3." width="403"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:45%;">
+<section id="betadisper-the-levene-test-of-permanova" class="level3">
+<h3 class="anchored" data-anchor-id="betadisper-the-levene-test-of-permanova"><code>betadisper()</code>: the Levene test of PERMANOVA</h3>
+<ul>
+<li>A significant PERMANOVA means the groups differ in <strong>location</strong> (centroids), in <strong>spread</strong> (dispersion), or both.</li>
+<li><code>betadisper()</code> measures each site’s distance to its group’s centroid and tests whether those distances differ.</li>
+<li>Here the spreads are similar: <em>F</em> = 0.15, <em>p</em> = 0.858. So the PERMANOVA result is about <strong>location</strong>: the reaches have different fish.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="who-is-fooled-by-spread-a-simulation" class="level2">
+<h2 class="anchored" data-anchor-id="who-is-fooled-by-spread-a-simulation">Who Is Fooled by Spread? A Simulation</h2>
+<div class="columns">
+<div class="column" style="width:55%;">
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/dispersion_example-1.png" class="img-fluid figure-img" alt="Two simulated groups with the same centre: group A tightly clustered, group B spread three times wider around it." width="441"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:45%;">
+<section id="simulated-datasets-like-this-one" class="level3">
+<h3 class="anchored" data-anchor-id="simulated-datasets-like-this-one">200 simulated datasets like this one</h3>
+<p>Share called “significant” (α = 0.05) when the <strong>only</strong> difference is spread:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Test</th>
+<th>20 vs 20</th>
+<th>30 vs 10</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>PERMANOVA</td>
+<td>0.035</td>
+<td>0.295</td>
+</tr>
+<tr class="even">
+<td>ANOSIM</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td>betadisper</td>
+<td>1</td>
+<td>0.995</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Equal</strong> group sizes: PERMANOVA holds its 5% error rate; ANOSIM calls nearly all of them “different”.</li>
+<li><strong>Unequal</strong> sizes, small group more spread out: PERMANOVA inflates too.</li>
+<li>So: <strong>balance your design, and always run <code>betadisper()</code></strong> (Anderson &amp; Walsh 2013).</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="part-9-anosim" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-9-anosim">Part 9 · ANOSIM</h2>
+</section>
+<section id="anosim-the-rank-based-alternative" class="level2">
+<h2 class="anchored" data-anchor-id="anosim-the-rank-based-alternative">ANOSIM: The Rank-Based Alternative</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>fish_anosim <span class="ot">&lt;-</span> <span class="fu">anosim</span>(fish_bray, doubs_env<span class="sc">$</span>reach,</span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>                      <span class="at">permutations =</span> <span class="dv">999</span>)</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>fish_anosim</span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a><span class="do">## Call:</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a><span class="do">## anosim(x = fish_bray, grouping = doubs_env$reach, permutations = 999) </span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a><span class="do">## Dissimilarity: bray </span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a><span class="do">## ANOSIM statistic R: 0.5038 </span></span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a><span class="do">##       Significance: 0.001 </span></span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a><span class="do">## Permutation: free</span></span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a><span class="do">## Number of permutations: 999</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p><span class="math display">\[R = \frac{\bar r_B - \bar r_W}{N(N-1)/4}\]</span></p>
+<ul>
+<li><span class="math inline">\(\bar r_B\)</span>, <span class="math inline">\(\bar r_W\)</span>: mean <strong>rank</strong> of the between- and within-group dissimilarities; <em>N</em> = number of sites.</li>
+</ul>
+</div><div class="column" style="width:50%;">
+<section id="reading-r" class="level3">
+<h3 class="anchored" data-anchor-id="reading-r">Reading R</h3>
+<ul>
+<li><strong>R = 1</strong>: every within-group pair is more similar than every between-group pair.</li>
+<li><strong>R ≈ 0</strong>: grouping makes no difference.</li>
+<li><strong>R &lt; 0</strong>: sites are <em>more</em> alike <strong>between</strong> groups than within, usually a sign of a strange grouping.</li>
+<li>Here <strong>R = 0.5</strong>, <em>p</em> = 0.001: reaches clearly separated, with overlap.</li>
+</ul>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+Warning
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>ANOSIM is still common in older papers, so you need to read it. But as the simulation showed, it cannot tell spread from location. Use <strong>PERMANOVA + <code>betadisper()</code></strong> for your own work.</p>
+</div>
+</div>
+</section>
+</div>
+</div>
+</section>
+<section id="part-10-what-drives-the-pattern" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-10-what-drives-the-pattern">Part 10 · What Drives the Pattern?</h2>
+</section>
+<section id="envfit-environment-on-the-map" class="level2">
+<h2 class="anchored" data-anchor-id="envfit-environment-on-the-map"><code>envfit()</code>: Environment on the Map</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>fish_envfit <span class="ot">&lt;-</span> <span class="fu">envfit</span>(fish_nmds,</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>                      doubs_env <span class="sc">%&gt;%</span> <span class="fu">select</span>(das<span class="sc">:</span>dbo),</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>                      <span class="at">permutations =</span> <span class="dv">999</span>)</span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>fish_envfit</span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a><span class="do">## ***VECTORS</span></span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a><span class="do">##        NMDS1    NMDS2     r2 Pr(&gt;r)    </span></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a><span class="do">## das  0.97108  0.23877 0.7486  0.001 ***</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a><span class="do">## alt -0.98913 -0.14704 0.6114  0.001 ***</span></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a><span class="do">## pen -0.74821  0.66346 0.3268  0.012 *  </span></span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a><span class="do">## deb  0.88586  0.46394 0.5684  0.001 ***</span></span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a><span class="do">## pH  -0.26337  0.96469 0.0179  0.773    </span></span>
+<span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a><span class="do">## dur  0.96336 -0.26823 0.3773  0.002 ** </span></span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a><span class="do">## pho  0.45965 -0.88810 0.5440  0.001 ***</span></span>
+<span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a><span class="do">## nit  0.87804 -0.47859 0.5819  0.001 ***</span></span>
+<span id="cb17-18"><a href="#cb17-18" aria-hidden="true" tabindex="-1"></a><span class="do">## amm  0.42965 -0.90299 0.5547  0.001 ***</span></span>
+<span id="cb17-19"><a href="#cb17-19" aria-hidden="true" tabindex="-1"></a><span class="do">## oxy -0.74274  0.66958 0.7395  0.001 ***</span></span>
+<span id="cb17-20"><a href="#cb17-20" aria-hidden="true" tabindex="-1"></a><span class="do">## dbo  0.44230 -0.89687 0.6573  0.001 ***</span></span>
+<span id="cb17-21"><a href="#cb17-21" aria-hidden="true" tabindex="-1"></a><span class="do">## ---</span></span>
+<span id="cb17-22"><a href="#cb17-22" aria-hidden="true" tabindex="-1"></a><span class="do">## Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb17-23"><a href="#cb17-23" aria-hidden="true" tabindex="-1"></a><span class="do">## Permutation: free</span></span>
+<span id="cb17-24"><a href="#cb17-24" aria-hidden="true" tabindex="-1"></a><span class="do">## Number of permutations: 999</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div><div class="column" style="width:50%;">
+<section id="one-regression-per-variable" class="level3">
+<h3 class="anchored" data-anchor-id="one-regression-per-variable">One regression per variable</h3>
+<ul>
+<li>For each environmental variable, <code>envfit()</code> finds the <strong>direction</strong> on the NMDS map along which it increases fastest (the arrow) and how well the sites’ positions predict it (<strong>r²</strong>).</li>
+<li>The <em>p</em>-value comes from shuffling the variable among sites.</li>
+<li>Strongest: distance from source <strong>das</strong> (r² = 0.75), oxygen <strong>oxy</strong> (0.74), BOD <strong>dbo</strong> (0.66).</li>
+<li><strong>pH</strong> does nothing (r² = 0.02, <em>p</em> = 0.773).</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="the-answer-to-sites-2224" class="level2">
+<h2 class="anchored" data-anchor-id="the-answer-to-sites-2224">The Answer to Sites 22–24</h2>
+<div class="columns">
+<div class="column" style="width:58%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="co"># arrow length = sqrt(r2); x 1.3 to fit the map</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>arrows <span class="ot">&lt;-</span> <span class="fu">as_tibble</span>(<span class="fu">scores</span>(fish_envfit, <span class="st">"vectors"</span>) <span class="sc">*</span> <span class="fl">1.3</span>,</span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>                    <span class="at">rownames =</span> <span class="st">"var"</span>)</span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(nmds_df, <span class="fu">aes</span>(NMDS1, NMDS2)) <span class="sc">+</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="fu">aes</span>(<span class="at">colour =</span> site <span class="sc">%in%</span> <span class="dv">22</span><span class="sc">:</span><span class="dv">24</span>), <span class="at">size =</span> <span class="dv">2</span>) <span class="sc">+</span></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="at">data =</span> arrows, <span class="fu">aes</span>(<span class="at">x =</span> <span class="dv">0</span>, <span class="at">y =</span> <span class="dv">0</span>,</span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>               <span class="at">xend =</span> NMDS1, <span class="at">yend =</span> NMDS2),</span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>               <span class="at">arrow =</span> <span class="fu">arrow</span>(<span class="at">length =</span> <span class="fu">unit</span>(<span class="fl">0.15</span>, <span class="st">"cm"</span>))) <span class="sc">+</span></span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text_repel</span>(<span class="at">data =</span> arrows, <span class="fu">aes</span>(<span class="at">label =</span> var)) <span class="sc">+</span></span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_colour_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">"grey60"</span>, <span class="st">"red"</span>),</span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>                      <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">"other"</span>, <span class="st">"22–24"</span>)) <span class="sc">+</span></span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">colour =</span> <span class="cn">NULL</span>) <span class="sc">+</span></span>
+<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">coord_fixed</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="nmds_cluster_analysis_lecture_files/figure-html/envfit_plot-1.png" class="img-fluid figure-img" alt="NMDS map with environmental arrows. Distance from source and discharge point right, toward the downstream sites; altitude and oxygen point left; phosphate, ammonium and BOD point down toward sites 22, 23 and 24, which are highlighted." width="480"></p>
+</figure>
+</div>
+</div>
+</div>
+</div><div class="column" style="width:42%;">
+<section id="two-gradients-not-one" class="level3">
+<h3 class="anchored" data-anchor-id="two-gradients-not-one">Two gradients, not one</h3>
+<ul>
+<li><strong>Across</strong>: das, discharge (deb), nitrate and hardness point downstream; altitude and slope point upstream. That is the river’s natural length.</li>
+<li><strong>Down</strong>: phosphate (pho), ammonium (amm) and BOD (dbo) point at <strong>sites 22–24</strong>, where oxygen is lowest (4.1 mg/L vs 10.2 mg/L median).</li>
+<li>Sites 22–24 are <strong>organically polluted</strong>. They lost the fish that need clean, oxygenated water.</li>
+<li><code>envfit()</code> is correlation, not experiment, and it assumes a straight-line gradient across the map.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="part-11-wrapping-up" class="level2 divider">
+<h2 class="divider anchored" data-anchor-id="part-11-wrapping-up">Part 11 · Wrapping Up</h2>
+</section>
+<section id="reporting-an-nmds-and-permanova" class="level2">
+<h2 class="anchored" data-anchor-id="reporting-an-nmds-and-permanova">Reporting an NMDS and PERMANOVA</h2>
+<div class="columns">
+<div class="column" style="width:55%;">
+<section id="methods" class="level3">
+<h3 class="anchored" data-anchor-id="methods">Methods</h3>
+<blockquote class="blockquote">
+<p>“Fish abundance classes at 29 sites were compared with Bray–Curtis dissimilarity and ordinated by NMDS in two dimensions (<code>vegan::metaMDS()</code>, 100 random starts). Communities among reaches were compared with PERMANOVA (<code>adonis2()</code>, 999 permutations), after testing homogeneity of dispersion with <code>betadisper()</code>. Environmental variables were fitted to the ordination with <code>envfit()</code>.”</p>
+</blockquote>
+</section>
+<section id="results" class="level3">
+<h3 class="anchored" data-anchor-id="results">Results</h3>
+<blockquote class="blockquote">
+<p>“The two-dimensional NMDS had stress 0.07. Reach explained 42% of the variation in community composition (PERMANOVA pseudo-<em>F</em><sub>2,26</sub> = 9.34, <em>p</em> = 0.001), with similar dispersion among reaches (<em>p</em> = 0.858).”</p>
+</blockquote>
+</section>
+</div><div class="column" style="width:45%;">
+<section id="always-include" class="level3">
+<h3 class="anchored" data-anchor-id="always-include">Always include</h3>
+<ol type="1">
+<li>The <strong>dissimilarity</strong> measure and any transformation</li>
+<li><strong>k</strong> and the <strong>stress</strong></li>
+<li>For PERMANOVA: pseudo-<em>F</em>, df, <strong>R²</strong>, <em>p</em> and the number of permutations</li>
+<li>The <strong>dispersion</strong> test</li>
+<li>How you made any groups (by hand, or by clustering, and which linkage)</li>
+</ol>
+</section>
+<section id="never" class="level3">
+<h3 class="anchored" data-anchor-id="never">Never</h3>
+<ul>
+<li>“% variance” on an NMDS axis</li>
+<li>A PERMANOVA with no dispersion check</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="which-tool-when" class="level2">
+<h2 class="anchored" data-anchor-id="which-tool-when">Which Tool, When?</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 41%">
+<col style="width: 33%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>You have</th>
+<th>You want</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Continuous, correlated traits</td>
+<td>a map, the main axes</td>
+<td><strong>PCA</strong> (weeks 13–14)</td>
+</tr>
+<tr class="even">
+<td>The same, plus predictors</td>
+<td>how much they explain</td>
+<td><strong>RDA</strong> (week 14)</td>
+</tr>
+<tr class="odd">
+<td>Species abundances, many zeros</td>
+<td>a map</td>
+<td><strong>NMDS</strong> on Bray–Curtis</td>
+</tr>
+<tr class="even">
+<td>Species abundances</td>
+<td>groups from the data</td>
+<td><strong>Cluster analysis</strong> (<code>hclust</code>)</td>
+</tr>
+<tr class="odd">
+<td>Any dissimilarity matrix</td>
+<td>test groups or predictors</td>
+<td><strong>PERMANOVA</strong> (<code>adonis2</code>) + <strong><code>betadisper</code></strong></td>
+</tr>
+<tr class="even">
+<td>Older papers</td>
+<td>to read their test</td>
+<td><strong>ANOSIM</strong> (know its weakness)</td>
+</tr>
+<tr class="odd">
+<td>An ordination + environment</td>
+<td>what lines up with it</td>
+<td><strong><code>envfit()</code></strong></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="summary" class="level2">
+<h2 class="anchored" data-anchor-id="summary">Summary</h2>
+<div class="columns">
+<div class="column" style="width:50%;">
+<section id="what-we-did" class="level3">
+<h3 class="anchored" data-anchor-id="what-we-did">What we did</h3>
+<ul>
+<li>Euclidean distance puts the source spring next to the polluted sites because both <strong>lack</strong> species. <strong>Bray–Curtis</strong> ignores shared absences.</li>
+<li><strong>NMDS</strong> keeps the rank order of dissimilarities. Stress 0.074 in 2-D: good.</li>
+<li><strong>Clustering</strong> found the same structure and isolated sites 22–24.</li>
+<li><strong>PERMANOVA</strong>: reach explains 42% (<em>p</em> = 0.001); <strong>dispersion</strong> similar, so it’s location.</li>
+<li><strong>envfit()</strong>: the length of the river, plus a <strong>pollution</strong> gradient at 22–24.</li>
+</ul>
+</section>
+</div><div class="column" style="width:50%;">
+<section id="what-to-carry-forward" class="level3">
+<h3 class="anchored" data-anchor-id="what-to-carry-forward">What to carry forward</h3>
+<ul>
+<li><strong>Choose the distance first.</strong> The method follows from it.</li>
+<li>NMDS axes have <strong>no meaning and no % variance</strong>. Read distances.</li>
+<li>Check <strong>stress</strong> and the <strong>Shepard</strong> diagram before you read a map.</li>
+<li>Always pair PERMANOVA with <strong><code>betadisper()</code></strong>, and keep groups balanced.</li>
+<li>Prefer PERMANOVA over ANOSIM.</li>
+</ul>
+</section>
+</div>
+</div>
+</section>
+<section id="readings" class="level2">
+<h2 class="anchored" data-anchor-id="readings">Readings</h2>
+<ul>
+<li><strong>Gotelli &amp; Ellison</strong>, <em>A Primer of Ecological Statistics</em>, <strong>Ch. 12</strong> — The Analysis of Multivariate Data (distances, NMDS, cluster analysis)</li>
+<li><strong>Quinn &amp; Keough</strong>, <em>Experimental Design and Data Analysis for Biologists</em>, <strong>Ch. 18</strong> — Multidimensional scaling and cluster analysis</li>
+<li><strong>Borcard, Gillet &amp; Legendre</strong>, <em>Numerical Ecology with R</em>, <strong>Ch. 3–5</strong> — the Doubs fish data, dissimilarities, clustering and ordination in vegan</li>
+<li>Anderson, M.J. (2001). A new method for non-parametric multivariate analysis of variance. <em>Austral Ecology</em> 26: 32–46.</li>
+<li>Anderson, M.J. &amp; Walsh, D.C.I. (2013). PERMANOVA, ANOSIM, and the Mantel test in the face of heterogeneous dispersions: what null hypothesis are you testing? <em>Ecological Monographs</em> 83: 557–574.</li>
+</ul>
+
+
+</section>
+
+</main> <!-- /main -->
+<script>
+// Open certain links in a new browser tab so a click during a live lecture
+// never navigates away from the page you are teaching from:
+//
+//   1. Every link in the "Other Formats" side panel (MS Word,
+//      RevealJS) on a content page.
+//   2. Every entry in a Quarto listing table (the Lectures, Activities and
+//      Vignettes index pages) so opening a lecture keeps the index open.
+//
+// Pulled in via `include-after-body` from content/_metadata.yml (content
+// pages) and from the front matter of lectures.qmd / activities.qmd /
+// vignettes/index.qmd (the listing pages).
+(function () {
+  // --- 1. "Other Formats" panel ----------------------------------------
+  // Static markup, so just stamp target/rel on the anchors.
+  function tagAltFormats() {
+    document
+      .querySelectorAll(".quarto-alternate-formats a")
+      .forEach(function (link) {
+        link.setAttribute("target", "_blank");
+        link.setAttribute("rel", "noopener");
+      });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", tagAltFormats);
+  } else {
+    tagAltFormats();
+  }
+  // Re-apply once after layout settles, in case Quarto rebuilds the panel.
+  setTimeout(tagAltFormats, 500);
+
+  // --- 2. Listing tables ----------------------------------------------
+  // Quarto's list.js re-renders these rows on every sort/filter, which would
+  // wipe any target attribute we set. Use capture-phase click delegation
+  // instead so it keeps working no matter how often the list redraws.
+  document.addEventListener(
+    "click",
+    function (event) {
+      var link = event.target.closest(
+        ".quarto-listing a[href], .listing-title a[href], a.listing-title[href]"
+      );
+      if (!link) return;
+      // Leave the listing's own paging / sort controls alone.
+      if (link.closest(".pagination, .listing-pagination, .quarto-listing-sort")) {
+        return;
+      }
+      // Respect modifier clicks / non-primary buttons (browser handles those).
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      window.open(link.href, "_blank", "noopener");
+    },
+    true
+  );
+})();
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/wlperry\.github\.io\/ecostats_2026");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>© 2026 UMD Biostatistics</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    </div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/wlperry">
+      <i class="bi bi-github" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="mailto:wlperry@d.umn.edu">
+      <i class="bi bi-envelope-heart-fill" role="img">
+</i> 
+    </a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

@@ -1,0 +1,417 @@
+---
+order: 2
+week: 1
+title: "Activity: Wrangling Your Data"
+subtitle: "Importing more than one way, reshaping columns, and saving what you make"
+description: "Hands-on activity: reading CSV and Excel files, filter/select/mutate/arrange, the full boolean-operator toolkit (%in%, is.na(), AND vs. OR), recoding with case_when(), log and unit transforms, catching duplicate rows, and write_csv()."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx:
+    reference-doc: ../../ms_templates/custom-reference-compact.docx
+    fig-width: 2.5
+    fig-height: 2.5
+    fig-dpi: 300
+    dpi: 300            # tell Pandoc the real render dpi so it sizes figures correctly
+---
+
+# In-class Activity 02: Wrangling Your Data
+
+### Today's Objectives
+
+1.  Read the same data from a **CSV** and an **Excel** file, and check the column names
+2.  Pick rows with `filter()`, including **AND**, **OR**, `%in%` and missing values with `is.na()`
+3.  Pick columns with `select()` and sort rows with `arrange()`
+4.  Add a unit-converted and a **log-transformed** column with `mutate()`
+5.  Recode or bin a column with `case_when()`, and say why the `TRUE ~` **catch-all** matters
+6.  Chain the verbs into one **pipeline** with `%>%`, and read it out loud
+7.  Find **duplicate rows** with `n_distinct()` and remove them with `distinct()`
+8.  Save a new file to `output/` with `write_csv()`, leaving `data/` untouched
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/02_wrangling_data.R){.btn .btn-primary download="02_wrangling_data.R"} [📥 Data (.csv)](data/pine_data.csv){.btn .btn-primary download="pine_data.csv"} [📥 Data (.xlsx)](data/pine_data.xlsx){.btn .btn-primary download="pine_data.xlsx"} [📥 The messy file](data/pine_needles_error.csv){.btn .btn-secondary download="pine_needles_error.csv"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/02_wrangling_data.R`, and the three data files in your `data/` folder.
+-   Install anything you are missing first: `install.packages("readxl")`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the pine needles, following the **Swap:** line.
+-   **Written for you:** Section 1 (the libraries and the data read) and Section 7 (the full pipeline). You run them and read them.
+-   The **Q** prompts are **things to think about**, not homework. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Import, pick rows and columns | 1–4 | 40 |
+| 2 · New columns and the pipeline | 5–7 | 35 |
+| 3 · Duplicates and saving | 8–9 | 30 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep it plain today. The goal is to **read** what each verb does to the data frame.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+In Getting Started you met R, the Positron panes and your first script. Today you take a real, slightly messy dataset and shape it: every wrangling verb takes a data frame and returns a data frame, so they chain together.
+
+| Verb | What it does | Section |
+|--------------------------|---------------------------|---------------|
+| `read_csv()`, `read_excel()` | import a file | 1 |
+| `filter()` | keep **rows** | 2–3 |
+| `select()`, `arrange()` | keep **columns**, sort rows | 4 |
+| `mutate()`, `case_when()` | add or change columns | 5–6 |
+| `%>%` pipeline | chain the verbs | 7 |
+| `n_distinct()`, `distinct()` | find and drop duplicate rows | 8 |
+| `write_csv()` | save what you made | 9 |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Import, pick rows and columns *(after lecture Parts 1–2)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(readxl)   # read_excel()
+library(tidyverse)
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+pine_csv_df   <- read_csv("data/pine_data.csv")
+pine_excel_df <- read_excel("data/pine_data.xlsx")
+```
+
+> 📖 **Read more:** [R4DS §7 — Data import](https://r4ds.hadley.nz/data-import.html) and [§20 — Spreadsheets](https://r4ds.hadley.nz/spreadsheets.html).
+
+> 💡 **You do not need `glimpse()`.** Click `pine_csv_df` in the **Variables** pane in Positron: it lists every column name, its type, and how many rows, right there.
+
+::: callout-note
+## Column names in `pine_data.csv` / `pine_data.xlsx`
+
+Both files hold the **same six columns, with exactly these names**. Type them exactly as written. R is case-sensitive, and `Needle_Length` or `needle_length` will not work:
+
+| Column             | What it is                                     |
+|--------------------|------------------------------------------------|
+| `source_file`      | the raw team file the row came from            |
+| `team`             | field team: one team = **one tree**            |
+| `replicate`        | needle number within a tree side (1-8)         |
+| `side`             | sun exposure: `"shady"` or `"sunny"`           |
+| `needle_length_mm` | needle length, millimetres                     |
+| `needle_width_mm`  | needle width, millimetres                      |
+
+After you read the file in, run `names(pine_csv_df)` and check the names on your screen against this table before you write any other code.
+:::
+
+✏️ **Q1:** List the six column names and, for each, its type (`<chr>`, `<dbl>`, etc.). Do the CSV and the Excel versions agree?
+
+# Section 2 · `filter()`: picking rows
+
+> 📖 **Read more:** [R4DS §3.2 — `filter()`](https://r4ds.hadley.nz/data-transform.html).
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 filter(): picking rows ----------------------------
+pine_csv_df %>% filter(side == "shady") %>% head()
+pine_csv_df %>% filter(needle_length_mm > 17) %>% head()
+
+# sunny needles longer than 15 mm
+pine_csv_df %>% filter(side == "sunny", needle_length_mm > 15)
+```
+
+> ⚠️ **Watch out!** `filter(side = "shady")` (one `=`) is an error. You need `==` to test equality.
+
+# Section 3 · `filter()`: OR, `%in%` and missing values
+
+> 📖 **Read more:** [R4DS §12 — Logical vectors](https://r4ds.hadley.nz/logicals.html) and [§18 — Missing values](https://r4ds.hadley.nz/missing-values.html).
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 filter(): OR, %in%, missing values ----------------
+# OR: shady side, OR any exceptionally long needle
+pine_csv_df %>% filter(side == "shady" | needle_length_mm > 18)
+
+# %in%: match one of several named teams
+pine_csv_df %>% filter(team %in% c("botany", "waterbugs"))
+
+# the same thing as a chain of |, longer
+pine_csv_df %>% filter(team == "botany" | team == "waterbugs")
+
+# missing values: a tiny data frame with two NAs
+survey_df <- tibble(
+  site  = c("A", "B", "C", "D"),
+  count = c(12, NA, 8, NA)
+)
+
+survey_df %>% filter(is.na(count))
+survey_df %>% filter(!is.na(count))
+
+# AND: sunny needles that are also longer than 14 mm
+pine_csv_df %>% filter(side == "sunny", needle_length_mm > 14)
+```
+
+✏️ **Q2:** For "sunny **and** longer than 14 mm", did you need `,` / `&`, or `|`? What would `|` have returned instead?
+
+# Section 4 · `select()` and `arrange()`
+
+> 📖 **Read more:** [R4DS §3.3 — `select()`](https://r4ds.hadley.nz/data-transform.html#sec-select) and [`arrange()`](https://r4ds.hadley.nz/data-transform.html#arrange).
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 select() and arrange() ----------------------------
+# select(): keep columns
+pine_csv_df %>% select(side, needle_length_mm) %>% head()
+pine_csv_df %>% select(-source_file) %>% head()
+
+# every column except replicate
+pine_csv_df %>% select(-replicate)
+
+# arrange(): sort rows
+pine_csv_df %>% arrange(needle_length_mm)
+pine_csv_df %>% arrange(desc(needle_length_mm))
+
+# by side, and within each side longest to shortest
+pine_csv_df %>% arrange(side, desc(needle_length_mm))
+```
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — New columns and the pipeline *(after lecture Part 2b)*
+
+# Section 5 · `mutate()`: new and changed columns
+
+> 📖 **Read more:** [R4DS §3.3 — `mutate()`](https://r4ds.hadley.nz/data-transform.html#sec-mutate) and [§13 — Numbers](https://r4ds.hadley.nz/numbers.html).
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 mutate(): new and changed columns -----------------
+pine_csv_df %>%
+  mutate(needle_length_cm = needle_length_mm / 10) %>%
+  head()
+
+pine_csv_df %>%
+  mutate(log_length = log(needle_length_mm)) %>%
+  head()
+
+# size_class: "long" above 15 mm, otherwise "short"
+pine_csv_df %>%
+  mutate(size_class = if_else(needle_length_mm > 15, "long", "short")) %>%
+  head()
+```
+
+✏️ **Q3:** Does `mutate()` change how many **rows** your data frame has? How many **columns** did each example above add?
+
+::: callout-tip
+**🚀 If you finish early:** Add a second transformed column, a square-root transform (`sqrt(needle_length_mm)`), alongside your log transform. Which one looks like it changes the spread of the values more?
+:::
+
+# Section 6 · `case_when()`: recoding and binning
+
+> 📖 **Read more:** [R4DS §12.5 — Conditional transformations](https://r4ds.hadley.nz/logicals.html#conditional-transformations).
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 case_when(): recoding and binning -----------------
+pine_csv_df %>%
+  mutate(
+    size_class = case_when(
+      needle_length_mm < 13 ~ "short",
+      needle_length_mm < 16 ~ "medium",
+      TRUE                  ~ "long"
+    )
+  ) %>%
+  count(size_class)
+
+# the same bins with two different cutoffs (11 and 14)
+pine_csv_df %>%
+  mutate(
+    size_class = case_when(
+      needle_length_mm < 11 ~ "short",
+      needle_length_mm < 14 ~ "medium",
+      TRUE                  ~ "long"
+    )
+  ) %>%
+  count(size_class)
+
+# recode a text column: one code per team
+pine_csv_df %>%
+  mutate(
+    team_code = case_when(
+      team == "botany"     ~ "BOT",
+      team == "grace_jace" ~ "GRJ",
+      team == "one"        ~ "ONE",
+      team == "waterbugs"  ~ "WBG",
+      TRUE                 ~ "UNK"
+    )
+  ) %>%
+  distinct(team, team_code)
+```
+
+✏️ **Q4:** Change the two cutoffs (13 and 16) to values of your choosing. How do the counts in each bin shift?
+
+✏️ **Q5:** What happens if you delete the `TRUE ~ "long"` line and rerun? Try it in the console, then put it back. Why is that dangerous?
+
+::: callout-tip
+**🚀 If you finish early:** Write a `case_when()` that uses **two** conditions per row (e.g., `side == "shady" & needle_length_mm > 17 ~ "long shady"`) to build a combined category.
+:::
+
+# Section 7 · The full pipeline
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- 7 The full pipeline ---------------------------------
+pine_wrangled_df <- pine_csv_df %>%
+  filter(needle_length_mm > 0) %>%
+  select(team, side, needle_length_mm, needle_width_mm) %>%
+  mutate(
+    needle_length_cm = needle_length_mm / 10,
+    log_length = log(needle_length_mm),
+    size_class = case_when(
+      needle_length_mm < 13 ~ "short",
+      needle_length_mm < 16 ~ "medium",
+      TRUE                  ~ "long"
+    )
+  ) %>%
+  arrange(side, desc(needle_length_mm))
+
+head(pine_wrangled_df)
+```
+
+✏️ **Q6:** In your own words, read this pipeline out loud, step by step, the way we did in lecture: "Take `pine_csv_df`, then ______, then ______, then ______, then ______."
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Duplicates and saving *(after lecture Parts 3–4)*
+
+# Section 8 · Finding duplicate rows
+
+> 📖 **Read more:** [R4DS §14 — Strings](https://r4ds.hadley.nz/strings.html) for the text cleanup, and Gotelli & Ellison Ch. 8 (Managing and Curating Data) on Canvas for why this matters.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 8 Finding duplicate rows ----------------------------
+needle_check_df <- read_csv("data/pine_needles_error.csv")
+
+nrow(needle_check_df)
+n_distinct(needle_check_df)
+
+# which rows are the repeats?
+needle_check_df %>% filter(duplicated(needle_check_df))
+
+# drop them
+needle_clean_df <- needle_check_df %>% distinct()
+
+nrow(needle_clean_df)
+```
+
+> ⚠️ **Watch out!** `distinct()` only catches *exact* duplicate rows. A mistyped name won't be caught. Always look at your data too.
+
+✏️ **Q7:** Do `nrow()` and `n_distinct()` match? What does that tell you?
+
+✏️ **Q8:** How many rows did `distinct()` remove? Why does this matter for the sample size you would report?
+
+# Section 9 · Saving your work with `write_csv()`
+
+Everything runs one way: **`data/` (raw, read-only) → `scripts/` (your code) → `output/` (results).**
+
+> 📖 **Read more:** [R4DS §7.5 — Writing to a file](https://r4ds.hadley.nz/data-import.html#sec-writing-to-a-file).
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 9 Saving your work with write_csv() -----------------
+# trim to the columns worth keeping, then save
+pine_out_df <- pine_wrangled_df %>%
+  select(team, side, needle_length_mm, needle_width_mm)
+
+write_csv(pine_out_df, "output/pine_data_wrangled.csv")
+
+# the de-duplicated file from Section 8
+write_csv(needle_clean_df, "output/pine_needles_cleaned.csv")
+```
+
+Check your `output/` folder: the new CSVs should be there, and `data/pine_data.csv` should be exactly as it was. The skeleton creates `output/` for you if it does not exist.
+
+> ⚠️ **Watch out!** `write_csv()` overwrites without asking. That is fine in `output/`, because your script can rebuild anything in there. It would be a disaster in `data/`. Never give a wrangled file the same name as the raw file: if your script's output can overwrite your raw data, one accidental re-run destroys it permanently.
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Read the same dataset from a `.csv` and an `.xlsx`
+- [ ] Use `filter()`, `select()`, `mutate()`, and `arrange()` on real data
+- [ ] Filter with `%in%`, `is.na()`/`!is.na()`, and both AND (`,`) and OR (`|`)
+- [ ] Recode or bin a column with `case_when()`, including a `TRUE ~` catch-all
+- [ ] Add a unit-converted column and a log-transformed column with `mutate()`
+- [ ] Chain multiple verbs into one pipeline with `%>%`
+- [ ] Check for duplicate rows with `nrow()` / `n_distinct()`, and remove them with `distinct()`
+- [ ] Save a new file to `output/` with `write_csv()`, leaving `data/` untouched
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** Every wrangling verb takes a data frame and returns a data frame, so you build a clean dataset one small, readable step at a time. Raw data in `data/` stays untouched, and everything you make goes to `output/`.
+
+# Homework
+
+**[Homework 1 — Intro to R & Wrangling](../../homeworks/intro_r_homework/intro_r_homework.qmd)**
+
+Covers Getting Started and today. **Arctic grayling from lakes I-3 and I-8**: read the data from `.csv` and `.xlsx`, find the missing masses and the duplicate rows, then `filter()`, `select()`, `mutate()`, `case_when()` and `arrange()` your way to a clean file and a saved plot. It is the same code as `01_getting_started.R` and `02_wrangling_data.R`, on new data.
+
+**Data:** [`gray_I3_I8.csv`](../../homeworks/intro_r_homework/data/gray_I3_I8.csv) and [`gray_I3_I8.xlsx`](../../homeworks/intro_r_homework/data/gray_I3_I8.xlsx), a course field dataset. Ten questions, answered on the Word answer sheet linked from the homework page.
+
+Start a new script for it.
+
+------------------------------------------------------------------------
+
+# Readings
+
+**Before next class** — chapter PDFs are posted on **Canvas**:
+
+- **Gotelli & Ellison**, *A Primer of Ecological Statistics* — **Ch. 8**, Managing and Curating Data (raw vs. processed data, and the audit trail from field sheet to analysis)
+- **Whitlock & Schluter**, *The Analysis of Biological Data* — **Ch. 1**, Statistics and Samples, §1.4 on types of variables — the categorical/numerical distinction behind `case_when()` and every `group_by()` to come
+
+Neither statistics text teaches `dplyr`. Read them for *why* a clean, documented dataset matters; read R4DS for *how*.
+
+**R for Data Science (2nd ed.)** — free online at [r4ds.hadley.nz](https://r4ds.hadley.nz/):
+
+| Chapter | Covers | Sections |
+|---------|--------|----------|
+| [§3 — Data transformation](https://r4ds.hadley.nz/data-transform.html) | `filter()`, `select()`, `mutate()`, `arrange()`, the pipe | 2–7 |
+| [§5 — Data tidying](https://r4ds.hadley.nz/data-tidy.html) | one row per observation — the shape we are aiming for | 7 |
+| [§7 — Data import](https://r4ds.hadley.nz/data-import.html) | `read_csv()`, `write_csv()` | 1, 9 |
+| [§12 — Logical vectors](https://r4ds.hadley.nz/logicals.html) | `&`, `\|`, `%in%`, `is.na()`, `case_when()` | 3, 6 |
+| [§13 — Numbers](https://r4ds.hadley.nz/numbers.html) | unit conversions, logs, `as.numeric()` | 5 |
+| [§14 — Strings](https://r4ds.hadley.nz/strings.html) | `str_to_lower()`, `str_squish()`, fixing typo'd categories | 8 |
+| [§18 — Missing values](https://r4ds.hadley.nz/missing-values.html) | `NA`, `na_if()`, sentinel codes like `-999` | 3, 8 |
+| [§20 — Spreadsheets](https://r4ds.hadley.nz/spreadsheets.html) | reading `.xlsx` with `readxl` | 1 |

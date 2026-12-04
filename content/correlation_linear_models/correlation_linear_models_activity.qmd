@@ -1,0 +1,318 @@
+---
+order: 10
+week: 6
+title: "Activity: Correlation vs Linear Models"
+subtitle: "Relationships"
+description: "Hands-on activity in two halves: run a correlation on the Nazca booby data, check its assumptions and switch to Spearman for the rope trick data, then fit the lion regression, build its sums of squares by hand, check the residuals, and export the figure."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 10: Correlation vs Linear Models
+
+### Today's Objectives
+
+1.  Run and read a **correlation** with `cor.test()`, and square **r** for the variance explained
+2.  Check the correlation's **assumptions** on the raw variables: Shapiro-Wilk, histograms and QQ plots
+3.  Switch to **Spearman** when normality fails, and say what you give up
+4.  Fit a line with `lm()` and state the **slope** in the units of the data
+5.  Tell a **confidence interval** from a **prediction interval**
+6.  Build **SS~total~, SS~regression~ and SS~residual~ by hand** and match them to `anova()`
+7.  Show that **t² = F** for a one-predictor model
+8.  Read the **residual diagnostics** and export a figure to PDF
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/10_correlation_linear_models.R){.btn .btn-primary download="10_correlation_linear_models.R"} [📥 Booby data](data/booby_aggression.csv){.btn .btn-primary download="booby_aggression.csv"} [📥 Rope trick data](data/rope_trick.csv){.btn .btn-primary download="rope_trick.csv"} [📥 Lion data](data/lion_noses.csv){.btn .btn-primary download="lion_noses.csv"} [📥 Tools script (.R)](themes_functions/r_themes_and_functions.R){.btn .btn-primary download="r_themes_and_functions.R"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/10_correlation_linear_models.R`, the three `.csv` files in your `data/` folder, and the tools script in your `themes_functions/` folder.
+-   Install anything you are missing first: `install.packages("patchwork")`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using **Swap:** to put in today's names.
+-   **Written for you:** the libraries and data (Section 1), the normality plots (Section 3), `predict()` (Section 5), the diagnostic plots (Section 7) and the final figure (Section 8). You run them and read them.
+-   The **Q** prompts are **things to think about**, not homework. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Correlation | 1–4 | 45 |
+| 2 · Fitting a line | 5–6 | 30 |
+| 3 · Checking and showing it | 7–8 | 30 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**. Press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+Today runs in two halves, matching the lecture. **Sections 2–4 are correlation**: two measured variables, one number, no direction. **Sections 5–8 are regression**: a fitted line, the sums of squares it is made of, and the diagnostics that decide whether to believe it.
+
+Three datasets, all from Whitlock & Schluter:
+
+-   `booby_aggression.csv` — Example 16.1. Nestling visits and adult aggression in Nazca boobies
+-   `rope_trick.csv` — Example 16.5. Years since seeing the Indian rope trick, and how impressive it is remembered as
+-   `lion_noses.csv` — Example 17.1. Proportion of black on a male lion's nose, and its age
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Correlation *(after lecture Part 1)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(patchwork)   # (h1 / h2) | (q1 / q2)
+library(tidyverse)
+
+source("themes_functions/r_themes_and_functions.R")
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+booby_df <- read_csv("data/booby_aggression.csv")
+rope_df  <- read_csv("data/rope_trick.csv")
+lion_df  <- read_csv("data/lion_noses.csv")
+
+booby_df
+```
+
+# Section 2 · Correlation
+
+**▶ Type this yourself:** look at the data before you test it.
+
+``` r
+# ---- 2 Correlation ---------------------------------------
+ggplot(booby_df, aes(x = visits_as_nestling, y = future_aggression)) +
+  geom_point()
+
+cor(booby_df$visits_as_nestling, booby_df$future_aggression)          # r
+cor.test(booby_df$visits_as_nestling, booby_df$future_aggression)     # r, CI and p
+
+r_booby <- cor(booby_df$visits_as_nestling, booby_df$future_aggression)
+r_booby^2                                                             # variance shared
+```
+
+✏️ **Q1:** Is the trend straight, or is there a curve in it? Any point far off on its own?
+
+✏️ **Q2:** From the output: what are **r**, **p** and **r²**? What share of the variation do the two variables share?
+
+✏️ **Q3:** Say in one sentence what the correlation means biologically — without using the word "cause."
+
+# Section 3 · Correlation assumptions
+
+Pearson's r assumes both variables are normal, the relationship is linear, and no outlier is driving it.
+
+**▶ Type this yourself:** the formal test on each variable.
+
+``` r
+# ---- 3 Correlation assumptions ---------------------------
+shapiro.test(booby_df$visits_as_nestling)
+shapiro.test(booby_df$future_aggression)
+```
+
+*The picture is written for you in the skeleton — run it and read it.*
+
+``` r
+h1 <- ggplot(booby_df, aes(visits_as_nestling)) + geom_histogram(bins = 10)
+h2 <- ggplot(booby_df, aes(future_aggression)) + geom_histogram(bins = 10)
+q1 <- ggplot(booby_df, aes(sample = visits_as_nestling)) +
+  geom_qq() +
+  geom_qq_line()
+q2 <- ggplot(booby_df, aes(sample = future_aggression)) +
+  geom_qq() +
+  geom_qq_line()
+
+(h1 / h2) | (q1 / q2)
+```
+
+✏️ **Q4:** Remember H₀ here is "these data ARE normal." Do both variables pass?
+
+✏️ **Q5:** One of them lands very close to 0.05 while its QQ plot looks fine. At n = 24, which do you believe, and does it change the coefficient you report?
+
+# Section 4 · When normality fails
+
+Same workflow, a dataset that does not cooperate: an impressiveness **score**, which is bounded and lumpy.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 When normality fails ------------------------------
+ggplot(rope_df, aes(years_since_seen, impressiveness)) +
+  geom_point()
+
+shapiro.test(rope_df$impressiveness)
+
+cor.test(rope_df$years_since_seen, rope_df$impressiveness)                        # Pearson
+cor.test(rope_df$years_since_seen, rope_df$impressiveness, method = "spearman")   # ranks
+```
+
+R may warn "Cannot compute exact p-value with ties" for the Spearman test. That is expected here, and the script still runs.
+
+✏️ **Q6:** Which coefficient do you report for these data, and why?
+
+✏️ **Q7:** Spearman works on ranks. What did you give up by switching to it?
+
+**That is the correlation half.** The rest of today fits a line.
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — Fitting a line *(after lecture Part 2)*
+
+# Section 5 · Fitting a regression
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 Fitting a regression ------------------------------
+lion_model <- lm(age_years ~ proportion_black, data = lion_df)
+
+summary(lion_model)
+
+ggplot(lion_df, aes(proportion_black, age_years)) +
+  geom_point() +
+  geom_smooth(method = "lm")
+```
+
+*The prediction is written for you in the skeleton — run it and read it.*
+
+``` r
+new_lion <- tibble(proportion_black = 0.50)
+
+predict(lion_model, new_lion, interval = "confidence")
+
+predict(lion_model, new_lion, interval = "prediction")
+```
+
+✏️ **Q8:** Write the fitted equation, then the slope as a sentence in the units of the data: for every 0.1 more black on the nose, predicted age goes up by how many years?
+
+✏️ **Q9:** The intercept is the predicted age at `proportion_black = 0`. The youngest lion measured was 1.1 years old. Is the intercept a statement about newborn lions? Why not?
+
+✏️ **Q10:** Which interval is wider, and what question does each one answer?
+
+# Section 6 · Sums of squares
+
+The lecture's centrepiece: build the partition yourself, then let R hand you the same numbers.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 6 Sums of squares -----------------------------------
+fitted_age <- predict(lion_model)
+mean_age   <- mean(lion_df$age_years)
+
+ss_total <- sum((lion_df$age_years - mean_age)^2)
+ss_reg   <- sum((fitted_age - mean_age)^2)
+ss_resid <- sum((lion_df$age_years - fitted_age)^2)
+
+c(total = ss_total, regression = ss_reg, residual = ss_resid)
+
+ss_reg + ss_resid
+
+anova(lion_model)
+
+summary(lion_model)$coefficients[2, 3]^2     # the t on the slope, squared
+```
+
+✏️ **Q11:** Does the partition add up, and what fraction of the total does the line account for (`ss_reg / ss_total`)? Where have you seen that number before?
+
+✏️ **Q12:** Match the `anova()` table to what you computed: the Sum Sq for `proportion_black` and for Residuals, the two Df, and Mean Sq = Sum Sq / ?
+
+✏️ **Q13:** Compare t² to the F value in the ANOVA table. What does the match tell you about the two tests?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — Checking and showing it *(after lecture Part 3)*
+
+# Section 7 · Regression assumptions
+
+Every check from here is on the **residuals**, not the raw data.
+
+**▶ Type this yourself:** the formal test on the residuals.
+
+``` r
+# ---- 7 Regression assumptions ----------------------------
+shapiro.test(residuals(lion_model))
+```
+
+*The four standard diagnostic plots are written for you in the skeleton — run them and read them.*
+
+``` r
+par(mfrow = c(2, 2))
+plot(lion_model)
+par(mfrow = c(1, 1))
+```
+
+✏️ **Q14:** One line per assumption. Say what you looked at, not just pass or fail: linearity (residuals vs fitted), equal variance (scale-location), normality (QQ plot and the Shapiro p), influential points (Cook's distance).
+
+✏️ **Q15:** Would you report this model as it stands? One sentence.
+
+# Section 8 · The final figure
+
+Everything above was for looking. This one is for showing.
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- 8 The final figure ----------------------------------
+lion_plot <- ggplot(lion_df, aes(proportion_black, age_years)) +
+  geom_point(size = 2.5) +
+  geom_smooth(method = "lm", colour = "blue")
+
+lion_plot
+
+ggsave(
+  "figures/lion_regression.pdf",
+  plot   = lion_plot,
+  width  = 6,
+  height = 4,
+  units  = "in"
+)
+```
+
+✏️ **Q16:** Open the PDF in `figures/` and check the axis labels are readable. What would you add to make it your own (axis labels with units, a theme, colours)?
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] Run and interpret `cor.test()`, and square r for the variance explained
+- [ ] Check correlation assumptions on the raw variables and switch to Spearman when they fail
+- [ ] Fit a line with `lm()` and state the slope in the units of the data
+- [ ] Build $SS_{regression}$, $SS_{residual}$ and $SS_{total}$ by hand and match them to `anova()`
+- [ ] Show that t² = F for a one-predictor model
+- [ ] Read the four regression diagnostics off the residuals
+- [ ] Export a labelled figure to PDF
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** A correlation says two variables move together; a regression gives the line, and the sums of squares say how much of the variation it explains. Believe it only after the **residuals** check out.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework for this session. **Homework 3, Correlation & Regression**, covers it and is posted with **Multiple Regression**.

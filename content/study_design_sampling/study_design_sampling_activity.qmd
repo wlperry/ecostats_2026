@@ -1,0 +1,258 @@
+---
+order: 9
+week: 5
+title: "Activity: Study Design & Sampling"
+subtitle: "Design and sampling"
+description: "In-class activity: reading a design off a real randomized, blinded, unbalanced experiment — Wright & Czeisler's circadian light study — and testing whether the placebo arm was needed."
+author: "Bill Perry"
+metadata-files:
+  - ../../_templates/activities.yml
+format:
+  html: default
+  docx: default
+---
+
+# In-class Activity 9: Study Design and Sampling
+
+### Today's Objectives
+
+1.  Read a design off a dataset: the **experimental unit**, the number of **replicates**, and whether it is **balanced**
+2.  Look at the data (a plot and group summaries) **before** any test
+3.  Say what a **placebo** (sham) arm is for, and test for a **procedural artifact**
+4.  Test the real treatment against the control with a *t*-test and report an **effect size** (Cohen's *d*)
+5.  Explain why the same test can support **opposite conclusions** in two different designs
+6.  Work out what an **unbalanced** design costs in precision
+7.  Export one labelled, themed **final figure** to PDF
+
+::: callout-tip
+## 📂 Files for today
+
+[📥 Script skeleton (.R)](scripts/09_study_design_sampling.R){.btn .btn-primary download="09_study_design_sampling.R"} [📥 Knees data](data/knees.csv){.btn .btn-primary download="knees.csv"} [📥 Tools script (.R)](themes_functions/r_themes_and_functions.R){.btn .btn-primary download="r_themes_and_functions.R"}
+
+-   Save the skeleton in your project's `scripts/` folder as `scripts/09_study_design_sampling.R`, the `.csv` in your `data/` folder, and the tools script in `themes_functions/`.
+-   Install anything you are missing first: `install.packages("effectsize")`.
+:::
+
+::: callout-important
+## What you hand in
+
+-   **All of today's code is on this page.** The skeleton has the libraries and the data read written for you. Every other section has an **EXAMPLE** in the comments, showing what the function does on made-up names. Type the real line **under** it, using the knee data, following the **Swap:** line.
+-   **Written for you:** Section 1 (the libraries and the data read) and Section 6 (the final figure). You run them and read them.
+-   The **Q** prompts are **things to think about**, not homework. Talk them over. Nothing is typed into the script and nothing is graded.
+-   Hand in your **script** on Canvas before you leave. It is marked **+ / −**: **+** if it runs top to bottom (**Ctrl/Cmd + Shift + Enter**) with no errors, **−** if it does not.
+:::
+
+::: callout-note
+## ⏱ Time plan: 1 h 45 min
+
+| Block | Sections | Minutes |
+|-------|----------|--------:|
+| 1 · Read the design | 1–2 | 30 |
+| 2 · Placebo and real treatment | 3–4 | 40 |
+| 3 · What the design bought | 5–6 | 35 |
+
+Behind? Skip the ✏️ discussion questions and come back to them. The script must still run top to bottom.
+:::
+
+::: callout-tip
+## The `invisible(NULL)` lines in the skeleton
+
+Every section ends with `invisible(NULL)`. It is a **bumper**: press Ctrl/Cmd + Enter on a section's last real line and your cursor stops at the bumper instead of jumping past the next heading. It does nothing and prints nothing.
+:::
+
+Keep the plots plain today. The one exception is **Section 6, the final figure**, which is written for you.
+
+------------------------------------------------------------------------
+
+## Where this fits
+
+**The study.** Wright & Czeisler (2002) asked whether bright light shone on the **back of the knee** could reset a person's circadian clock, the way light in the **eyes** does. Each volunteer was randomly assigned to one of three treatments and their circadian rhythm shift was measured in hours (negative = the clock shifted later).
+
+-   `control`: no light at all
+-   `knee`: light on the back of the knee
+-   `eyes`: light in the eyes
+
+**Why this study is here.** `knee` is not really a third treatment. It is a **placebo**: it puts a person through the entire procedure (the apparatus, the room, the night, the measurement) while delivering light somewhere it should not work. Today you decide whether that arm earned its place. This is Whitlock & Schluter, Example 15.1.
+
+| Question | Tool today |
+|---------------------------|---------------------------------------|
+| How many replicates, balanced? | `count()` |
+| What do the groups look like? | `summary_stats()`, boxplot |
+| Did the placebo do anything? | `t.test()`, control vs knee |
+| Did the real treatment do anything? | `t.test()`, `cohens_d()`, control vs eyes |
+| What did the design buy? | standard error, balanced vs unbalanced |
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 1 — Read the design *(after lecture Parts 1–3)*
+
+# Section 1 · The data
+
+*Written for you in the skeleton — run it and read it.*
+
+``` r
+# ---- Libraries -------------------------------------------
+library(tidyverse)
+library(effectsize)   # cohens_d()
+
+# summary_stats() and theme_regular()
+source("themes_functions/r_themes_and_functions.R")
+```
+
+``` r
+# ---- 1 The data ------------------------------------------
+knees_df <- read_csv("data/knees.csv")
+
+knees_df
+```
+
+# Section 2 · Read the design off the data
+
+Before any test: how many replicates, at what level, and is it balanced?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 2 Read the design off the data ----------------------
+count(knees_df, treatment)
+
+knees_df %>%
+  group_by(treatment) %>%
+  reframe(summary_stats(shift_h))
+
+ggplot(knees_df, aes(treatment, shift_h)) +
+  geom_boxplot() +
+  geom_jitter(width = 0.15)
+```
+
+`summary_stats()` returns n, mean, sd, se and a 95% CI. `reframe()` lets each group hand back a whole row.
+
+✏️ **Q1:** What is the **experimental unit** here, and is the design balanced?
+
+✏️ **Q2:** From the plot alone, which treatment looks different from the other two?
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 2 — Placebo and real treatment *(after lecture Part 4)*
+
+# Section 3 · Did the placebo do anything?
+
+This is the bias question: does going through the procedure, without useful light, shift the clock on its own?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 3 Did the placebo do anything? ----------------------
+knees_df %>%
+  filter(treatment %in% c("control", "knee")) %>%
+  t.test(shift_h ~ treatment, data = .)
+```
+
+✏️ **Q3:** What is the p-value? Is there a procedural artifact in this experiment?
+
+# Section 4 · Did the real treatment do anything?
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 4 Did the real treatment do anything? ---------------
+knees_df %>%
+  filter(treatment %in% c("control", "eyes")) %>%
+  t.test(shift_h ~ treatment, data = .)
+
+# how big is it?
+knees_df %>%
+  filter(treatment %in% c("control", "eyes")) %>%
+  cohens_d(shift_h ~ treatment, data = .)
+```
+
+✏️ **Q4:** What are the p-value and Cohen's *d*? How would you say the effect in words?
+
+::: callout-note
+**Two comparisons, both decided in advance**
+
+We ran two tests against the same control rather than one test across all three groups. That is legitimate here *because we chose both comparisons before looking*: each one answers a specific design question. Three groups at once is a one-way ANOVA, which is Week 8.
+:::
+
+------------------------------------------------------------------------
+
+> ## 🧩 Block 3 — What the design bought *(after lecture Part 5)*
+
+# Section 5 · What the design bought
+
+This design is unbalanced (8, 7, 7). How much precision does that cost? Compare the standard error of the `control` mean with what it would be if all 22 subjects had been split evenly into three groups of about 7.3.
+
+**▶ Type this yourself:**
+
+``` r
+# ---- 5 What the design bought ----------------------------
+knees_df %>%
+  group_by(treatment) %>%
+  reframe(summary_stats(shift_h)) %>%
+  filter(treatment == "control") %>%
+  mutate(se_balanced = sd / sqrt(22 / 3))
+```
+
+✏️ **Q5:** In the sponge experiment from lecture, the sham control (foam) **did** differ from the bare control, and the real treatment added nothing. Here the result came out the other way around. In one sentence: what would you have concluded in this study if the `knee` arm had never been run?
+
+✏️ **Q6:** How different are `se` and `se_balanced`? Was the unbalanced design costly?
+
+# Section 6 · The final figure
+
+*Written for you in the skeleton — run it and read it.*
+
+This is the only plot that gets labels, a theme and a title, because this is the one you would put in a paper.
+
+``` r
+# ---- 6 The final figure ----------------------------------
+knees_summary <- knees_df %>%
+  group_by(treatment) %>%
+  reframe(summary_stats(shift_h))
+
+final_plot <- ggplot(knees_summary, aes(treatment, mean)) +
+  geom_col(fill = "grey70", width = 0.6) +
+  geom_errorbar(aes(ymin = mean - se, ymax = mean + se), width = 0.15) +
+  labs(
+    title = "Circadian shift by light treatment",
+    subtitle = "Mean ± 1 SE; light on the knee behaves like no light at all",
+    x = "Light treatment",
+    y = "Circadian shift (hours)"
+  ) +
+  theme_regular(base_size = 12)
+
+final_plot
+
+dir.create("figures", showWarnings = FALSE)
+
+ggsave(
+  "figures/knees_figure.pdf",
+  plot   = final_plot,
+  width  = 6,
+  height = 4,
+  units  = "in"
+)
+```
+
+✏️ **Q7:** Open the PDF and check the axis labels are readable before you submit it.
+
+------------------------------------------------------------------------
+
+# Review and checkpoint
+
+At this point you should be able to:
+
+- [ ] State the experimental unit and say whether a design is balanced
+- [ ] Explain what a placebo or sham control is for
+- [ ] Test whether a procedural artifact exists, and interpret the answer either way
+- [ ] Say why the same test can support opposite conclusions in two different designs
+- [ ] Export a labelled, themed figure to PDF
+
+Run your whole script top to bottom with **Ctrl/Cmd + Shift + Enter**. It must run clean.
+
+> 💡 **Key idea:** A control arm earns its place by what it lets you rule out. The same *t*-test means different things depending on what the design says the groups are.
+
+------------------------------------------------------------------------
+
+# Homework
+
+No homework this week.

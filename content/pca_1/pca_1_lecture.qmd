@@ -1,0 +1,841 @@
+---
+metadata-files:
+  - ../../_templates/_lectures.yml
+title: "Lecture: PCA 1 · Introduction to PCA"
+subtitle: "Many variables at once, distance, and how PCA works"
+description: "A short introduction to multivariate analysis: looking at spread with skim() and correlations with ggpairs(), what centering and scaling do, distance and dissimilarity (Euclidean, Manhattan, Bray-Curtis, Jaccard), the map of ordination methods, and the basics of Principal Component Analysis (PCA) in base R: rotating the axes of Christmas Island red crab data with a slider, then a 3-D cloud of cobra lily traits."
+categories: [Multivariate, PCA]
+order: 19
+week: 13
+author: "Bill Perry"
+
+knitr:
+  opts_chunk:
+    paged.print: false
+    collapse: true
+format:
+  html:
+    downloads: [docx]
+  revealjs:
+    output-ext: "slides.html"
+  docx:
+    reference-doc: ../../ms_templates/custom-reference-compact.docx
+    fig-width: 2.5
+    fig-height: 2.5
+    fig-dpi: 300
+    dpi: 300            # tell Pandoc the real render dpi so it sizes figures correctly
+execute:
+  echo: true
+---
+
+```{r setup}
+#| include: false
+#| message: false
+#| warning: false
+library(vegan)
+library(janitor)
+library(skimr)
+library(GGally)
+library(plotly)
+library(patchwork)
+library(tidyverse)
+
+theme_set(theme_minimal(base_size = 9))
+
+# ---- Red crabs: two variables, the PCA mechanics ----
+crabs <- read_csv("data/crab_burrows.csv", show_col_types = FALSE) %>%
+  clean_names()
+
+# Quinn & Keough use the 10 quadrats from site LS
+crabs_ls  <- crabs %>% filter(site == "LS")
+crab_num  <- crabs_ls %>% dplyr::select(totmass, burrows)
+crab_z    <- scale(crab_num)
+crab_pca  <- prcomp(crab_num, scale. = TRUE)
+crab_raw  <- prcomp(crab_num)                       # NOT standardized
+r_crab    <- cor(crab_num$totmass, crab_num$burrows)
+crab_ev   <- crab_pca$sdev^2
+crab_prop <- crab_ev / sum(crab_ev)
+
+# variance of the points projected onto an axis at angle theta
+proj_var <- function(theta_deg) {
+  th <- theta_deg * pi / 180
+  var(crab_z[, 1] * cos(th) + crab_z[, 2] * sin(th))
+}
+
+# ---- Darlingtonia: many variables ----
+darlingtonia <- read_csv("data/darlingtonia.csv", show_col_types = FALSE) %>%
+  clean_names()
+darl_numeric <- darlingtonia %>% dplyr::select(where(is.numeric))
+z            <- scale(darl_numeric)
+
+darl3     <- darlingtonia %>% dplyr::select(height, mouth_diam, tubemass_g)
+darl3_pca <- prcomp(darl3, scale. = TRUE)
+darl3_prop <- darl3_pca$sdev^2 / sum(darl3_pca$sdev^2)
+
+# ---- Doubs fish: only for the double-zero problem ----
+doubs_spe <- read_csv("data/DoubsSpe.csv", show_col_types = FALSE) %>%
+  rename(site = 1)
+doubs_mat <- as.matrix(doubs_spe %>% dplyr::select(-site))
+jac_12    <- as.matrix(vegdist(doubs_mat, method = "jaccard", binary = TRUE))[1, 2]
+```
+
+## Part 1 · Why Multivariate Data? {.divider}
+
+## One Response at a Time — Until Now
+
+::::: columns
+::: {.column width="50%"}
+### Where we have been
+
+- From *t*-tests through ANCOVA and mixed models, every model had **one** response variable, *y*.
+- That works when the biology really is one number: lifespan, mass, count, survival.
+- Running 10 separate ANOVAs on 10 traits:
+  - inflates the family-wise error rate,
+  - and never tells you how the traits **go together**.
+:::
+
+::: {.column width="50%"}
+### What multivariate methods do
+
+- A plant is its **whole shape**. A stream site is its **whole fish community**.
+- Multivariate methods take many correlated variables measured on the same objects and ask:
+  - Which objects **resemble** which?
+  - What are the main **axes of variation**?
+- Three jobs, in order:
+  1.  **Standardize** — put variables on a common footing
+  2.  **Measure distance** — how different is each pair of objects?
+  3.  **Ordinate** — draw it on a readable map
+:::
+:::::
+
+## Meet the Red Crabs
+
+::::: columns
+::: {.column width="50%"}
+![](images/christmas_island_red_crab.jpg){fig-alt="A bright red Christmas Island red crab, Gecarcoidea natalis, standing on the forest floor." width="4.2in"}
+
+[Photo: ChrisBrayPhotography, CC BY-SA 4.0, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Christmas_Island_Red_Crab.jpg){style="font-size: 0.6em;"}
+:::
+
+::: {.column width="50%"}
+### *Gecarcoidea natalis*, Christmas Island
+
+- Green (1997) counted crab **burrows** and weighed **total crab biomass** in quadrats in the island's rainforest.
+- We use the `r nrow(crabs_ls)` quadrats from site **LS**, as Quinn & Keough do.
+- **Two variables** is the smallest multivariate problem there is. It is small enough to draw, so we use it to see exactly what PCA does.
+
+```{r crab_peek}
+#| echo: false
+crabs_ls %>% dplyr::select(quadnum, totmass, burrows) %>% head(5)
+```
+:::
+:::::
+
+## Meet the Cobra Lily
+
+:::::: columns
+::: {.column width="33%"}
+![](images/darlingtonia_fen_trinity_alps.jpg){fig-alt="A dense stand of green cobra lily pitchers growing in a wet fen." width="3.0in"}
+
+[Photo: Vertaholic, CC BY-SA 4.0, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Darlingtonia_californica_in_late_summer_in_Trinity_Alps_Wilderness.jpg){style="font-size: 0.6em;"}
+:::
+
+::: {.column width="33%"}
+![](images/darlingtonia_hood_fishtail.jpg){fig-alt="Close-up of a backlit cobra lily pitcher showing the domed hood and the red, forked fishtail appendage hanging below the mouth." width="2.4in"}
+
+[Photo: NoahElhardt, CC BY-SA 3.0, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Darlingtonia_californica_ne1_(crop).jpg){style="font-size: 0.6em;"}
+:::
+
+::: {.column width="34%"}
+### *Darlingtonia californica*
+
+- A carnivorous pitcher plant of serpentine fens in Oregon and California.
+- `r nrow(darlingtonia)` plants from **4 sites**, **`r ncol(darl_numeric)` traits** each: height, mouth, tube, keel, the two "fishtail" **wings**, and three masses.
+- Today: a **3-D** look at three traits. **Next week**: all ten, in depth.
+:::
+::::::
+
+## 📥 Download the Data
+
+[📥 crab_burrows.csv](data/crab_burrows.csv){.btn .btn-primary download="crab_burrows.csv"} [📥 darlingtonia.csv](data/darlingtonia.csv){.btn .btn-primary download="darlingtonia.csv"} [📥 DoubsSpe.csv](data/DoubsSpe.csv){.btn .btn-primary download="DoubsSpe.csv"} [📥 Script skeleton](scripts/19_pca_1.R){.btn .btn-primary download="19_pca_1.R"}
+
+### Loading the data
+
+```{r load_show}
+#| echo: true
+#| eval: false
+crabs <- read_csv("data/crab_burrows.csv") %>%
+  clean_names()
+
+darlingtonia <- read_csv("data/darlingtonia.csv") %>%
+  clean_names()
+
+# PCA can only use numbers: drop site
+darl_numeric <- darlingtonia %>%
+  select(where(is.numeric))
+
+doubs_spe <- read_csv("data/DoubsSpe.csv") %>%
+  rename(site = 1)
+```
+
+- The fish counts appear on **one** slide today. They come back in full in week 15.
+
+## Part 2 · Spread, Scaling and Correlation {.divider}
+
+## The Problem of Different Scales
+
+::::: columns
+::: {.column width="55%"}
+### Big numbers win
+
+- Any distance, and any PCA, is dominated by the variable with the biggest **spread**.
+- Cobra lily height varies about **`r round(sd(darlingtonia$height) / sd(darlingtonia$wingmass_g))`×** more than wing mass. In raw units, wing mass contributes essentially nothing.
+- That is an accident of **units** (mm vs. g), not biology.
+
+```{r scale_problem}
+#| echo: false
+darlingtonia %>%
+  summarize(sd_height   = sd(height),
+            sd_wingmass = sd(wingmass_g)) %>%
+  mutate(across(everything(), \(x) round(x, 3)))
+```
+:::
+
+::: {.column width="45%"}
+### What scaling does
+
+- $Z = \dfrac{Y_i - \bar{Y}}{s}$
+- **Centering** subtracts the mean, so every variable sits at 0. **Scaling** divides by the SD, so every variable has SD = 1.
+- Every variable now gets an **equal vote**.
+- You do **not** do this by hand. `prcomp(x, center = TRUE, scale. = TRUE)` does both, inside the PCA.
+:::
+:::::
+
+## Look at the Spread First · `skim()` {.tight-code}
+
+```{r skim_darl_code}
+#| echo: true
+#| eval: false
+skim(darl_numeric)
+```
+
+```{r skim_darl}
+#| echo: false
+# on the slide: just the numeric table, without skim's header block
+old_w <- options(width = 140)
+skim(darl_numeric) %>% yank("numeric")
+options(old_w)
+```
+
+- Read the **sd** column: height's SD is about `r round(sd(darlingtonia$height))`, wing mass's about `r round(sd(darlingtonia$wingmass_g), 2)`. Unscaled, height would decide the whole PCA.
+- The **hist** column shows the shape of each trait: look for strong skew before you run anything.
+
+## Standardization in Pictures
+
+::::: columns
+::: {.column width="50%"}
+```{r scaled_comparison}
+#| echo: false
+#| fig-width: 4.0
+#| fig-height: 3.4
+#| fig-alt: "Boxplots of height and mouth diameter by site, raw on top and standardized below. Raw values sit on very different scales; standardized values share one scale."
+p1 <- darlingtonia %>%
+  dplyr::select(site, height, mouth_diam) %>%
+  pivot_longer(-site, names_to = "variable", values_to = "value") %>%
+  ggplot(aes(x = variable, y = value)) +
+  geom_boxplot(linewidth = 0.3, outlier.size = 0.5) +
+  labs(title = "Raw (mm)", x = NULL, y = NULL)
+
+p2 <- as_tibble(z) %>%
+  dplyr::select(height, mouth_diam) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "value") %>%
+  ggplot(aes(x = variable, y = value)) +
+  geom_boxplot(linewidth = 0.3, outlier.size = 0.5) +
+  labs(title = "Standardized (SD units)", x = NULL, y = NULL)
+
+p1 | p2
+```
+:::
+
+::: {.column width="50%"}
+### When *not* to standardize
+
+- **Same units, and the differences in spread are real biology.** Ten lengths all in mm, where "this trait varies more" is the finding.
+- **Species abundance data.** Z-scoring turns absences into negative numbers. Community data gets **transformed** instead, and a different distance (week 15).
+- The question is always: *do I want these variables to have equal influence?*
+:::
+:::::
+
+## Which Traits Move Together? · `ggpairs()`
+
+::::: columns
+::: {.column width="62%"}
+```{r ggpairs_darl_code}
+#| echo: true
+#| eval: false
+ggpairs(darl_numeric)
+```
+
+```{r ggpairs_darl}
+#| echo: false
+#| fig-width: 6
+#| fig-height: 5
+#| out-width: "90%"
+#| fig-alt: "GGally pairs plot of the ten cobra lily traits: scatterplots below the diagonal, density curves on it, and correlation coefficients above it. Most size traits correlate strongly and positively; tube and keel diameter pair with each other."
+ggpairs(darl_numeric,
+        upper = list(continuous = wrap("cor", size = 2)),
+        lower = list(continuous = wrap("points", size = 0.3))) +
+  theme_minimal(base_size = 5)
+```
+:::
+
+::: {.column width="38%"}
+### Why look
+
+- PCA collapses **correlated** variables into one axis. No correlation, nothing to collapse.
+- Below the diagonal: every pair as a scatterplot. Above it: the correlation.
+- Strongest pair here: height and tube mass, *r* = **`r round(cor(darlingtonia$height, darlingtonia$tubemass_g), 2)`**.
+- Most size traits rise together. That shared direction is what PC1 will find.
+:::
+:::::
+
+## Part 3 · Distance and Dissimilarity {.divider}
+
+## How Different Are Two Objects?
+
+::::: columns
+::: {.column width="55%"}
+### Euclidean distance
+
+- **Two variables**: $d_{i,j} = \sqrt{(y_{i,1} - y_{j,1})^2 + (y_{i,2} - y_{j,2})^2}$
+- **p variables**: $d_{i,j} = \sqrt{\sum_{k=1}^{p}(y_{i,k} - y_{j,k})^2}$
+- Pythagoras, in as many dimensions as you have variables. Compute it on **standardized** values.
+- `dist()` does every pair at once: an *n* × *n* **dissimilarity matrix**. With `r nrow(darlingtonia)` plants that is `r format(nrow(darlingtonia) * (nrow(darlingtonia) - 1) / 2, big.mark = ",")` distances.
+- NMDS, cluster analysis and PERMANOVA (week 15) all start from this matrix.
+:::
+
+::: {.column width="45%"}
+```{r distance_example}
+#| echo: true
+# every pair of plants, on scaled traits
+d_darl <- dist(scale(darl_numeric))
+round(as.matrix(d_darl)[1:4, 1:4], 2)
+```
+:::
+:::::
+
+## Not All Distances Are Euclidean
+
+::: compact-table
+| Metric | Formula idea | Data it suits | Range |
+|------------------|------------------|------------------|------------------|
+| **Euclidean** | straight-line distance | continuous, standardized, few zeros | 0 → ∞ |
+| **Manhattan** | sum of absolute differences | continuous, outlier-heavy | 0 → ∞ |
+| **Bray–Curtis** | shared abundance / total abundance | species abundance counts | 0 → 1 |
+| **Jaccard** | shared species / total species | presence–absence | 0 → 1 |
+:::
+
+- **Continuous traits** (crabs, cobra lilies) → standardize, then **Euclidean**. This is the distance PCA uses.
+- **Species counts with many zeros** (fish) → **Bray–Curtis**, and NMDS instead of PCA.
+- The metric is a **modeling decision**. It encodes what you mean by "different".
+
+## Two Matrices: Traits or Plants? {.tight-code}
+
+::::: columns
+::: {.column width="50%"}
+### Similarity among **variables**
+
+```{r sim_matrix}
+#| echo: true
+cor(darl_numeric)[1:4, 1:4] %>% round(2)
+```
+
+- Compares **traits**, so it is *p* × *p*.
+- 1 = they move together perfectly. Big = **alike**.
+- **This is what PCA uses**: `prcomp(scale. = TRUE)` is a decomposition of this correlation matrix.
+:::
+
+::: {.column width="50%"}
+### Dissimilarity among **samples**
+
+```{r dissim_matrix}
+#| echo: true
+dist(scale(darl_numeric)) %>%
+  as.matrix() %>% .[1:4, 1:4] %>% round(2)
+```
+
+- Compares **plants**, so it is *n* × *n*.
+- 0 = identical. Big = **different**.
+- **This is what NMDS, clustering and PERMANOVA use** (week 15), with whatever distance you choose.
+:::
+:::::
+
+- **Similarity = 1 − dissimilarity** for the 0-to-1 metrics. Doubs sites 1 and 2 share 1 of 3 fish species: Jaccard **similarity `r round(1 - jac_12, 2)`**, but `vegdist(method = "jaccard")` reports **`r round(jac_12, 2)`**. R gives dissimilarities, while many papers give similarities (100% = identical). Check which one before you read the numbers.
+
+## The Double-Zero Problem
+
+::::: columns
+::: {.column width="55%"}
+### Why community data needs Bray–Curtis
+
+- Doubs River site 1 holds **one** fish species; site 29 holds **26**. They share **nothing**.
+- Euclidean distance counts every species absent from *both* sites as evidence of similarity.
+- A species can be absent for a dozen unrelated reasons, so that is ecological nonsense.
+- **Bray–Curtis ignores shared absences** and returns 1 for two sites with nothing in common.
+- This is the reason NMDS exists. **Week 15.**
+:::
+
+::: {.column width="45%"}
+```{r double_zero}
+#| echo: true
+e <- as.matrix(vegdist(doubs_mat,
+                       method = "euclidean"))
+b <- as.matrix(vegdist(doubs_mat,
+                       method = "bray"))
+
+c(euclidean = round(e[1, 29], 2),
+  bray      = round(b[1, 29], 3))
+```
+
+- Bray–Curtis: **1.0**, maximally different. Correct.
+- Euclidean: a number with no upper bound and no meaning.
+:::
+:::::
+
+## Part 4 · Ordination — The Big Picture {.divider}
+
+## What Ordination Does
+
+::::: columns
+::: {.column width="55%"}
+### Many dimensions → a readable map
+
+- With `r ncol(darl_numeric)` traits, each cobra lily is a point in **`r ncol(darl_numeric)`-dimensional space**. Nobody can see that.
+- **Ordination** finds a 2-D (or 3-D) map on which objects that were close in the full space are still close on the page.
+- It is a **lossy** summary. Some information is always thrown away, so you report **how much**.
+:::
+
+::: {.column width="45%"}
+![](images/clipboard-2517015273.png){fig-alt="A tilted cloud of points with a long arrow along its direction of greatest spread and a short arrow at right angles." width="2.6in"}
+
+The first new axis points along the direction of greatest spread.
+:::
+:::::
+
+## The Map of Ordination Methods
+
+::: compact-table
+| Method | Starts from | Distance | How it solves | In this course |
+|---------------|---------------|---------------|---------------|---------------|
+| **PCA** | standardized variables | Euclidean only | eigen-decomposition (exact) | **Weeks 13–14** |
+| **PCoA** | any dissimilarity matrix | your choice | eigen-decomposition (exact) | named only |
+| **CA / DCA** | species count table | chi-square | eigen-decomposition (exact) | named only |
+| **NMDS** | any dissimilarity matrix | your choice | iterative search, ranks only | **Week 15** |
+| **Cluster** | any dissimilarity matrix | your choice | joins objects into groups | **Week 15** |
+:::
+
+- **Eigen methods** give one exact answer, axes ranked by % variance explained, and **loadings** that say what each axis means.
+- **NMDS** keeps only the *rank order* of distances, finds its map by trial and error, and reports **stress** instead of % variance.
+
+## Part 5 · How PCA Works: Red Crabs {.divider}
+
+## Two Correlated Variables
+
+::::: columns
+::: {.column width="50%"}
+```{r crab_raw_plot}
+#| echo: false
+#| fig-width: 3.6
+#| fig-height: 3.2
+#| fig-alt: "Scatterplot of number of burrows against total crab biomass for 10 quadrats at site LS. The points run diagonally from lower left to upper right."
+ggplot(crabs_ls, aes(totmass, burrows)) +
+  geom_point(size = 2.5) +
+  labs(x = "Total crab biomass (kg)", y = "Number of burrows")
+```
+:::
+
+::: {.column width="50%"}
+### One cloud, two descriptions
+
+- Biomass and burrows are correlated, *r* = **`r round(r_crab, 2)`**: quadrats with more crabs have more burrows.
+- So the two axes carry **largely the same information**, twice.
+- PCA asks: is there **one** direction that captures most of it?
+- First, the scales. Burrows run in the tens, biomass in single kg, so the PCA needs `scale. = TRUE`.
+:::
+:::::
+
+## What `prcomp()` Sees: Centered and Scaled
+
+::::: columns
+::: {.column width="50%"}
+```{r crab_z_plot}
+#| echo: false
+#| fig-width: 3.4
+#| fig-height: 3.2
+#| fig-alt: "The same 10 quadrats after standardizing both variables, centred on zero with both axes in standard-deviation units."
+as_tibble(crab_z) %>%
+  ggplot(aes(totmass, burrows)) +
+  geom_hline(yintercept = 0, colour = "grey70") +
+  geom_vline(xintercept = 0, colour = "grey70") +
+  geom_point(size = 2.5) +
+  coord_equal() +
+  labs(x = "Biomass (SD units)", y = "Burrows (SD units)")
+```
+:::
+
+::: {.column width="50%"}
+- **`center = TRUE`** moves the cloud to (0, 0).
+- **`scale. = TRUE`** puts both axes in SD units: burrows' SD of `r round(sd(crab_num$burrows), 1)` and biomass's `r round(sd(crab_num$totmass), 2)` both become 1.
+- `prcomp()` does this inside the PCA. This plot only shows you what it is working on.
+- **Leave out `scale. = TRUE`** and PC1 is `r round(100 * summary(crab_raw)$importance[2, 1], 1)`% burrows, just because burrows are the bigger numbers.
+:::
+:::::
+
+## Turn the Axis
+
+::::: columns
+::: {.column width="62%"}
+```{r rotation_slider}
+#| echo: false
+#| fig-width: 6.4
+#| fig-height: 5.2
+#| fig-alt: "The standardized crab points with a line through the centre. In HTML a slider turns the line from 0 to 180 degrees and shows each point dropped onto it with the variance along the line; in Word and PowerPoint, four panels show the line at 0, 20, 45 and 90 degrees."
+angles <- seq(0, 180, by = 5)
+pts    <- as_tibble(crab_z)
+
+frames <- map_dfr(angles, \(a) {
+  th <- a * pi / 180
+  s  <- pts$totmass * cos(th) + pts$burrows * sin(th)
+  tibble(angle = a,
+         x = pts$totmass, y = pts$burrows,
+         px = s * cos(th), py = s * sin(th),
+         lx0 = -3 * cos(th), ly0 = -3 * sin(th),
+         lx1 =  3 * cos(th), ly1 =  3 * sin(th),
+         v = var(s))
+})
+
+if (knitr::is_html_output()) {
+  axis_df <- frames %>% distinct(angle, lx0, ly0, lx1, ly1, v) %>%
+    pivot_longer(c(lx0, lx1), values_to = "lx", names_to = NULL) %>%
+    mutate(ly = if_else(row_number() %% 2 == 1, ly0, ly1))
+  seg_base <- frames %>% mutate(id = row_number())
+  seg_df <- bind_rows(
+    seg_base %>% mutate(ord = 1, sx = x,  sy = y),
+    seg_base %>% mutate(ord = 2, sx = px, sy = py),
+    seg_base %>% mutate(ord = 3, sx = NA, sy = NA)) %>%
+    arrange(angle, id, ord)
+  lab_df <- frames %>% distinct(angle, v) %>%
+    mutate(txt = paste0("variance on this axis = ", sprintf("%.2f", v)),
+           tx = 0, ty = 2.7)
+
+  plot_ly() %>%
+    add_markers(data = pts, x = ~totmass, y = ~burrows,
+                marker = list(size = 9, color = "black"), name = "quadrats") %>%
+    add_paths(data = seg_df, x = ~sx, y = ~sy, frame = ~angle,
+              line = list(color = "grey", dash = "dot"), name = "drop to axis") %>%
+    add_paths(data = axis_df, x = ~lx, y = ~ly, frame = ~angle,
+              line = list(color = "red", width = 3), name = "new axis") %>%
+    add_markers(data = frames, x = ~px, y = ~py, frame = ~angle,
+                marker = list(size = 7, color = "red"), name = "position on axis") %>%
+    add_text(data = lab_df, x = ~tx, y = ~ty, text = ~txt, frame = ~angle,
+             textfont = list(size = 14), name = "") %>%
+    layout(xaxis = list(title = "Biomass (SD)", range = c(-3, 3)),
+           yaxis = list(title = "Burrows (SD)", range = c(-3, 3),
+                        scaleanchor = "x"),
+           showlegend = FALSE) %>%
+    animation_opts(frame = 300, redraw = FALSE) %>%
+    animation_slider(currentvalue = list(prefix = "Angle: ", suffix = "°"))
+} else {
+  frames %>%
+    filter(angle %in% c(0, 20, 45, 90)) %>%
+    mutate(panel = paste0(angle, "°, variance = ", sprintf("%.2f", v))) %>%
+    ggplot() +
+    geom_segment(aes(lx0, ly0, xend = lx1, yend = ly1), colour = "red") +
+    geom_segment(aes(x, y, xend = px, yend = py), colour = "grey60",
+                 linetype = 3) +
+    geom_point(aes(x, y), size = 1) +
+    geom_point(aes(px, py), colour = "red", size = 0.8) +
+    facet_wrap(~panel) +
+    coord_equal(xlim = c(-2.5, 2.5), ylim = c(-2.5, 2.5)) +
+    labs(x = "Biomass (SD)", y = "Burrows (SD)") +
+    theme_minimal(base_size = 7)
+}
+```
+:::
+
+::: {.column width="38%"}
+### Drag the slider
+
+- The red line is a **candidate new axis**. Each quadrat drops onto it at right angles.
+- The **variance** of those dropped positions is how much of the cloud this one axis captures.
+- Find the angle where that variance is **largest**.
+- That angle is **PC1**. That one search is the whole of PCA.
+:::
+:::::
+
+## The Best Angle Is PC1
+
+::::: columns
+::: {.column width="50%"}
+```{r variance_curve}
+#| echo: false
+#| fig-width: 3.6
+#| fig-height: 3.0
+#| fig-alt: "Line plot of the variance captured by the rotating axis against its angle from 0 to 180 degrees. It peaks at 45 degrees, where the variance equals the first eigenvalue."
+tibble(angle = 0:180) %>%
+  mutate(v = map_dbl(angle, proj_var)) %>%
+  ggplot(aes(angle, v)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = 45, linetype = 2, colour = "red") +
+  annotate("text", x = 60, y = max(crab_ev) - 0.05, hjust = 0,
+           label = paste0("PC1: variance = ", round(crab_ev[1], 2)),
+           colour = "red", size = 3) +
+  scale_x_continuous(breaks = seq(0, 180, 45)) +
+  labs(x = "Angle of the new axis (degrees)", y = "Variance along it")
+```
+:::
+
+::: {.column width="50%"}
+### What the curve says
+
+- The peak is at **45°**, with variance **`r round(crab_ev[1], 2)`**. That number is the **eigenvalue** of PC1.
+- The lowest point, at 135°, is **PC2**: variance **`r round(crab_ev[2], 2)`**, at right angles to PC1.
+- The two add up to **2**, one unit per standardized variable. PC1 holds `r round(crab_ev[1], 2)` / 2 = **`r round(100 * crab_prop[1], 1)`%**.
+- With two standardized variables, PC1's eigenvalue is always **1 + *r***: 1 + `r round(r_crab, 2)` = `r round(1 + r_crab, 2)`. The stronger the correlation, the more one axis can carry.
+:::
+:::::
+
+## Let `prcomp()` Do the Search
+
+::::: columns
+::: {.column width="50%"}
+```{r crab_prcomp}
+#| echo: true
+crab_pca <- prcomp(crab_num,
+                   center = TRUE,
+                   scale. = TRUE)
+
+summary(crab_pca)
+```
+
+- `center = TRUE` subtracts the mean. It is the default, and you always want it: PCA measures spread **around the mean**.
+- `scale. = TRUE` divides by the SD (note the **dot**). It is **not** the default, so ask for it whenever the units differ.
+:::
+
+::: {.column width="50%"}
+### What came back
+
+- **Standard deviation**: $\sqrt{\text{eigenvalue}}$. Square it: `r round(crab_pca$sdev[1], 3)`² = `r round(crab_ev[1], 3)`.
+- **Proportion of Variance**: the same `r round(100 * crab_prop[1], 1)`% the slider found by trial and error.
+- **Cumulative Proportion**: two components out of two variables always reach 100%. Nothing is lost in a rotation; the information is only **re-sorted**, with as much as possible put first.
+:::
+:::::
+
+## Loadings and Scores
+
+::::: columns
+::: {.column width="50%"}
+### Loadings: the recipe for each axis
+
+```{r crab_loadings}
+#| echo: true
+crab_pca$rotation
+```
+
+- PC1 = (`r round(crab_pca$rotation[1, 1], 3)` × biomass) + (`r round(crab_pca$rotation[2, 1], 3)` × burrows), both standardized.
+- `r round(abs(crab_pca$rotation[1, 1]), 3)` $= \cos 45^\circ$: the 45° from the slider.
+- Both loadings share a sign, so PC1 is "**more crabs, more burrows**". Whether that sign is + or − is arbitrary; more on that next week.
+:::
+
+::: {.column width="50%"}
+### Scores: each quadrat on the new axes
+
+```{r crab_scores}
+#| echo: true
+head(crab_pca$x, 4)
+```
+
+- A score is the loadings recipe applied to one quadrat's centered and scaled values.
+- A quadrat with a big negative PC1 score has lots of crabs **and** lots of burrows (both loadings are negative here).
+:::
+:::::
+
+## Nothing Moved But the Axes
+
+::::: columns
+::: {.column width="55%"}
+```{r crab_rotated}
+#| echo: false
+#| fig-width: 5.8
+#| fig-height: 3.0
+#| fig-alt: "Two panels. Left: the standardized quadrats with PC1 and PC2 drawn as diagonal red lines. Right: the same quadrats plotted on PC1 and PC2, so the long direction of the cloud now lies along the horizontal axis."
+rot <- crab_pca$rotation
+pa <- as_tibble(crab_z) %>%
+  ggplot(aes(totmass, burrows)) +
+  geom_abline(slope = rot[2, 1] / rot[1, 1], intercept = 0, colour = "red") +
+  geom_abline(slope = rot[2, 2] / rot[1, 2], intercept = 0, colour = "red",
+              linetype = 2) +
+  geom_point(size = 1.8) +
+  coord_equal(xlim = c(-2.5, 2.5), ylim = c(-2.5, 2.5)) +
+  labs(title = "Original axes", x = "Biomass (SD)", y = "Burrows (SD)")
+pb <- as_tibble(crab_pca$x) %>%
+  ggplot(aes(PC1, PC2)) +
+  geom_hline(yintercept = 0, colour = "red", linetype = 2) +
+  geom_vline(xintercept = 0, colour = "grey70") +
+  geom_point(size = 1.8) +
+  coord_equal(xlim = c(-2.5, 2.5), ylim = c(-2.5, 2.5)) +
+  labs(title = "Rotated: PC axes")
+(pa | pb) & theme_minimal(base_size = 7)
+```
+:::
+
+::: {.column width="45%"}
+### A rotation, not a reshaping
+
+- Same ten points; the axes turned 45°.
+- After rotating, the long direction of the cloud lies along PC1 and almost nothing is left for PC2.
+- Every distance between quadrats is **unchanged**: compare any two points in the two panels.
+- PC1 and PC2 are **uncorrelated**. That is what "at right angles" means for data.
+:::
+:::::
+
+## Part 6 · Into Three Dimensions {.divider}
+
+## Three Cobra Lily Traits
+
+::::: columns
+::: {.column width="62%"}
+```{r cloud_3d}
+#| echo: false
+#| fig-width: 6.4
+#| fig-height: 5.2
+#| fig-alt: "Three standardized cobra lily traits, height, mouth diameter and tube mass, as a cloud of 87 points. In HTML it is a 3-D plot you can drag to rotate, with PC1, PC2 and PC3 drawn as red, blue and green arrows from the centre; in Word and PowerPoint it shows the three pairwise scatterplots."
+z3 <- as_tibble(scale(darl3))
+
+if (knitr::is_html_output()) {
+  arrows <- map_dfr(1:3, \(k) {
+    len <- 2 * darl3_pca$sdev[k]
+    v   <- darl3_pca$rotation[, k] * len
+    tibble(pc = paste0("PC", k),
+           x = c(-v[1], v[1]), y = c(-v[2], v[2]), z = c(-v[3], v[3]))
+  })
+  cols <- c(PC1 = "red", PC2 = "blue", PC3 = "darkgreen")
+
+  p <- plot_ly() %>%
+    add_trace(data = z3, x = ~height, y = ~mouth_diam, z = ~tubemass_g,
+              type = "scatter3d", mode = "markers",
+              marker = list(size = 3, color = "grey40"), name = "plants")
+  for (k in names(cols)) {
+    p <- p %>% add_trace(data = filter(arrows, pc == k),
+                         x = ~x, y = ~y, z = ~z, type = "scatter3d",
+                         mode = "lines", name = k,
+                         line = list(color = cols[[k]], width = 8))
+  }
+  # start side-on to PC1; the default camera looks straight down it
+  p %>% layout(scene = list(camera = list(eye = list(x = 1.7, y = -1.5, z = 0.3)),
+                            xaxis = list(title = "height"),
+                            yaxis = list(title = "mouth"),
+                            zaxis = list(title = "tube mass")))
+} else {
+  q1 <- ggplot(z3, aes(height, mouth_diam)) + geom_point(size = 0.6)
+  q2 <- ggplot(z3, aes(height, tubemass_g)) + geom_point(size = 0.6)
+  q3 <- ggplot(z3, aes(mouth_diam, tubemass_g)) + geom_point(size = 0.6)
+  (q1 | q2 | q3) & theme_minimal(base_size = 7)
+}
+```
+:::
+
+::: {.column width="38%"}
+### Drag it around
+
+- Height, mouth diameter and tube mass, all standardized: `r nrow(darl3)` plants in 3-D.
+- The cloud is a **cigar**: long in one direction, thin in the others.
+- **PC1** (red) runs down the cigar. **PC2** (blue) is the widest direction left, at right angles to PC1. **PC3** (green) is fixed by the first two.
+- Arrow length shows each axis's spread. Turn the plot until the red arrow points at you and the cloud collapses into a small blob: almost everything was along PC1.
+:::
+:::::
+
+## *p* Variables, *p* Components
+
+::::: columns
+::: {.column width="50%"}
+```{r darl3_summary}
+#| echo: true
+darl3_pca <- prcomp(darl3, scale. = TRUE)
+
+summary(darl3_pca)
+```
+
+- 3 variables → **3 components**. The rotation uses up every dimension.
+- PC1 alone holds **`r round(100 * darl3_prop[1], 1)`%**: one number per plant instead of three.
+:::
+
+::: {.column width="50%"}
+```{r darl3_scree}
+#| echo: true
+#| fig-width: 3.4
+#| fig-height: 2.6
+#| fig-alt: "Base R scree plot of the variances of the three components, a tall first bar followed by two short ones."
+screeplot(darl3_pca, main = NULL)
+```
+
+- A **scree plot**: the variance (eigenvalue) of each component. A cliff then rubble means a few axes carry the story.
+:::
+:::::
+
+## The Biplot, in Base R
+
+::::: columns
+::: {.column width="52%"}
+```{r darl3_biplot}
+#| echo: true
+#| fig-width: 3.8
+#| fig-height: 3.6
+#| fig-alt: "Base R biplot of the three-trait cobra lily PCA: plant numbers scattered on PC1 and PC2, with red arrows for height, mouth diameter and tube mass all pointing the same way along PC1."
+biplot(darl3_pca, cex = 0.6)
+```
+:::
+
+::: {.column width="48%"}
+### Points and arrows together
+
+- **Numbers** = plants, at their scores. **Arrows** = the three traits, from their loadings.
+- All three arrows point the **same way** along PC1. PC1 is a **size** axis: big plants are big in every trait.
+- Plants far out along the arrows are the biggest.
+- Base `biplot()` is quick and ugly. Next week we read biplots properly, with better tools.
+:::
+:::::
+
+## Summary and What Comes Next
+
+::::: columns
+::: {.column width="50%"}
+### Today
+
+- **Look first**: `skim()` for the spread, `ggpairs()` for the correlations.
+- **Center and scale** inside `prcomp(x, center = TRUE, scale. = TRUE)` when variables have different units; units are not biology.
+- **Distance** is a choice: Euclidean for continuous traits, Bray–Curtis for species counts.
+- **PCA is a rotation.** It turns the axes to put as much variance as possible on PC1, then PC2 at right angles, and so on.
+- **Eigenvalue** = variance on a component. **Loadings** = the recipe. **Scores** = each object's position.
+- On the crabs, one axis held **`r round(100 * crab_prop[1], 1)`%** of two variables.
+:::
+
+::: {.column width="50%"}
+### Next
+
+- **Week 14 — PCA in depth**, on all ten cobra lily traits: what `prcomp()` solves, how many axes to keep, and modern tools (vegan, FactoMineR, factoextra) to read loadings, biplots and site differences.
+- **Week 15 — NMDS and cluster analysis**, on the fish, where Euclidean distance and PCA fail.
+:::
+:::::
+
+## Readings
+
+- **Gotelli & Ellison**, *A Primer of Ecological Statistics*, **Ch. 12** — The Analysis of Multivariate Data
+- **Quinn & Keough**, *Experimental Design and Data Analysis for Biologists*, **Ch. 15** (introduction to multivariate analysis) and **Ch. 17** (principal components; the crab example is from here)
+- Whitlock & Schluter does not cover multivariate methods.
+
+### Data sources
+
+- **Red crabs**: Green, P.T. (1997) Red crabs in rain forest on Christmas Island, Indian Ocean. *Journal of Tropical Ecology* 13: 17–38; distributed with Quinn & Keough, Ch. 17 (`green.csv`).
+- **Darlingtonia**: Ellison, A.M. & Farnsworth, E.J., cobra lily morphology from four sites in the Siskiyou Mountains, Oregon; distributed with Gotelli & Ellison.
+- **Doubs River fish**: Verneaux, J. (1973), as distributed in Borcard, Gillet & Legendre, *Numerical Ecology with R*.
