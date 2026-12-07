@@ -1,7 +1,7 @@
 # =====================================================================
 # make_vignette_scripts.R
 # Rebuilds the downloadable .R script for every statistics vignette
-# (vignettes/NN_*_vignette/*.qmd) from the code chunks in the .qmd, so
+# (vignettes/<slug>_vignette/*.qmd) from the code chunks in the .qmd, so
 # the script students download can never drift from the page they read.
 #
 # Run from the project root after editing a vignette:
@@ -10,7 +10,7 @@
 # =====================================================================
 library(knitr)
 
-qmds <- Sys.glob("vignettes/[0-9][0-9]_*_vignette/*.qmd")
+qmds <- Sys.glob("vignettes/*_vignette/*.qmd")
 # only the step-by-step vignettes (chunks labelled `step-...`); hand-written
 # scripts such as mixed_model_structures.R are left alone
 qmds <- qmds[vapply(qmds, function(f)

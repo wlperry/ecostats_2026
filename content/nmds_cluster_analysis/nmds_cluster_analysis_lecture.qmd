@@ -13,19 +13,10 @@ knitr:
   opts_chunk:
     paged.print: false
     collapse: true
-format:
-  html:
-    downloads: [docx]
-  revealjs:
-    output-ext: "slides.html"
-  docx:
-    reference-doc: ../../ms_templates/custom-reference-compact.docx
-    fig-width: 2.5
-    fig-height: 2.5
-    fig-dpi: 300
-    dpi: 300            # tell Pandoc the real render dpi so it sizes figures correctly
-execute:
-  echo: true
+format:            # settings for all three live in _templates/_lectures.yml
+  html: default
+  revealjs: default
+  docx: default
 ---
 
 ```{r setup}
@@ -205,7 +196,7 @@ ggplot(filter(fish_long, abund > 0), aes(factor(site), species, fill = abund)) +
 
 ::: compact-table
 | Code | Species | Common name | Code | Species | Common name |
-|------|------------------|----------------|------|------------------|----------------|
+|------------|------------|------------|------------|------------|------------|
 | CHA | *Cottus gobio* | bullhead | BRO | *Esox lucius* | pike |
 | TRU | *Salmo trutta* | brown trout | PER | *Perca fluviatilis* | perch |
 | VAI | *Phoxinus phoxinus* | minnow | BOU | *Rhodeus amarus* | bitterling |
@@ -228,24 +219,32 @@ The codes are the French common names (TRU = *truite*, BRO = *brochet*, GAR = *g
 
 ## The Double-Zero Problem, on Real Fish
 
-::::: columns
+:::::: columns
 ::: {.column width="50%"}
 ```{r double_zero}
 #| echo: true
 #| class-output: tight-code
-# site 1: the source. site 22: a polluted site
-fish[c(1, 22), colSums(fish[c(1, 22), ]) > 0]
+# site 1 = the source, site 22 = a polluted site:
+# which species occur at either one?
+fish[c(1, 22), ] %>%
+  mutate(site = c("site 1", "site 22"), .before = 1) %>%
+  select(site, where(\(x) is.numeric(x) && sum(x) > 0))
 
-# species missing from BOTH
-sum(fish[1, ] == 0 & fish[22, ] == 0)
-
-# distance from site 1 to sites 2 and 22
-as.matrix(fish_euc)[1, c(2, 22)]    # Euclidean
-as.matrix(fish_bray)[1, c(2, 22)]   # Bray-Curtis
+# compare site 1 with its neighbour (site 2) and with site 22
+tibble(
+  pair        = c("1 vs 2", "1 vs 22"),
+  shared_spp  = c(sum(fish[1, ] > 0 & fish[2, ] > 0),
+                  sum(fish[1, ] > 0 & fish[22, ] > 0)),
+  both_absent = c(sum(fish[1, ] == 0 & fish[2, ] == 0),
+                  sum(fish[1, ] == 0 & fish[22, ] == 0)),
+  euclidean   = as.matrix(fish_euc)[1, c(2, 22)],
+  bray_curtis = as.matrix(fish_bray)[1, c(2, 22)]
+) %>%
+  mutate(across(euclidean:bray_curtis, \(x) round(x, 2)))
 ```
 :::
 
-::: {.column width="50%"}
+:::: {.column width="50%"}
 ### Shared absence is not shared biology
 
 - Sites 1 and 22 share **no species at all**, but both lack the same `r sum(fish[1, ] == 0 & fish[22, ] == 0)` species.
@@ -255,8 +254,8 @@ as.matrix(fish_bray)[1, c(2, 22)]   # Bray-Curtis
 ::: callout-note
 Week 13 introduced this problem. PCA is built on Euclidean distance, so it inherits it.
 :::
-:::
-:::::
+::::
+::::::
 
 ## What PCA Does With the Fish
 
@@ -382,7 +381,7 @@ as.matrix(fish_bray) %>%
 
 ## From a Random Start to a Map
 
-::: {.scaling-fig}
+::: scaling-fig
 ```{r random_vs_final}
 #| echo: false
 #| fig-width: 8
@@ -405,7 +404,7 @@ The algorithm moves the points from the left map to the right one, step by step.
 
 ## Stress and the Shepard Diagram
 
-::::: columns
+:::::: columns
 ::: {.column width="50%"}
 ```{r shepard}
 #| echo: true
@@ -416,7 +415,7 @@ stressplot(fish_nmds)
 ```
 :::
 
-::: {.column width="50%"}
+:::: {.column width="50%"}
 ### One point per pair of sites
 
 - **x**: Bray–Curtis dissimilarity. **y**: distance on the NMDS map.
@@ -426,16 +425,16 @@ stressplot(fish_nmds)
 ### Clarke's (1993) rules of thumb
 
 ::: compact-table
-| Stress | Reading |
-|--------|-----------------------------------|
-| \< 0.05 | excellent |
-| 0.05–0.10 | good: safe to interpret |
+| Stress    | Reading                         |
+|-----------|---------------------------------|
+| \< 0.05   | excellent                       |
+| 0.05–0.10 | good: safe to interpret         |
 | 0.10–0.20 | usable, don't trust fine detail |
-| \> 0.20 | doubtful; try more dimensions |
-| \> 0.30 | close to random |
+| \> 0.20   | doubtful; try more dimensions   |
+| \> 0.30   | close to random                 |
 :::
-:::
-:::::
+::::
+::::::
 
 ## How Many Dimensions?
 
@@ -474,8 +473,8 @@ tibble(k = 1:4, stress = stress_k) %>%
 
 ## Running NMDS: `metaMDS()`
 
-::::: columns
-::: {.column width="55%"}
+:::::: columns
+:::: {.column width="55%"}
 ```{r metamds_call}
 #| echo: true
 #| eval: false
@@ -494,7 +493,7 @@ writeLines(capture.output(fish_nmds)[c(5:13)])
 ::: callout-warning
 Do **not** add a constant (like `+ 0.1`) to get rid of zeros. It turns every shared absence into a shared presence, the exact problem Bray–Curtis was chosen to avoid. A site with **no** species at all is the only thing to remove.
 :::
-:::
+::::
 
 ::: {.column width="45%"}
 ### What `metaMDS()` does for you
@@ -504,9 +503,8 @@ Do **not** add a constant (like `+ 0.1`) to get rid of zeros. It turns every sha
 - Runs **`trymax`** random starts and keeps the best; "best solution repeated" means two starts found it.
 - **Centres** the result and rotates it so NMDS1 is the main direction of spread. That is the only sense in which axis 1 is "first".
 - Adds **species scores**: each species placed at the weighted average of the sites where it occurs.
-
 :::
-:::::
+::::::
 
 ## The NMDS Map
 
@@ -782,10 +780,10 @@ ggplot(demo, aes(x, y, colour = group)) +
 
 Share called "significant" (α = 0.05) when the **only** difference is spread:
 
-| Test | 20 vs 20 | 30 vs 10 |
-|--------------|---------|---------|
-| PERMANOVA | `r sim_bal["PERMANOVA"]` | `r sim_unbal["PERMANOVA"]` |
-| ANOSIM | `r sim_bal["ANOSIM"]` | `r sim_unbal["ANOSIM"]` |
+| Test       | 20 vs 20                  | 30 vs 10                    |
+|------------|---------------------------|-----------------------------|
+| PERMANOVA  | `r sim_bal["PERMANOVA"]`  | `r sim_unbal["PERMANOVA"]`  |
+| ANOSIM     | `r sim_bal["ANOSIM"]`     | `r sim_unbal["ANOSIM"]`     |
 | betadisper | `r sim_bal["betadisper"]` | `r sim_unbal["betadisper"]` |
 
 - **Equal** group sizes: PERMANOVA holds its 5% error rate; ANOSIM calls nearly all of them "different".
@@ -798,7 +796,7 @@ Share called "significant" (α = 0.05) when the **only** difference is spread:
 
 ## ANOSIM: The Rank-Based Alternative
 
-::::: columns
+:::::: columns
 ::: {.column width="50%"}
 ```{r anosim}
 #| echo: true
@@ -814,7 +812,7 @@ $$R = \frac{\bar r_B - \bar r_W}{N(N-1)/4}$$
 - $\bar r_B$, $\bar r_W$: mean **rank** of the between- and within-group dissimilarities; *N* = number of sites.
 :::
 
-::: {.column width="50%"}
+:::: {.column width="50%"}
 ### Reading R
 
 - **R = 1**: every within-group pair is more similar than every between-group pair.
@@ -825,8 +823,8 @@ $$R = \frac{\bar r_B - \bar r_W}{N(N-1)/4}$$
 ::: callout-warning
 ANOSIM is still common in older papers, so you need to read it. But as the simulation showed, it cannot tell spread from location. Use **PERMANOVA + `betadisper()`** for your own work.
 :::
-:::
-:::::
+::::
+::::::
 
 ## Part 10 · What Drives the Pattern? {.divider}
 
@@ -903,7 +901,7 @@ ggplot(nmds_df, aes(NMDS1, NMDS2)) +
 
 ### Results
 
-> "The two-dimensional NMDS had stress `r round(stress, 2)`. Reach explained `r round(100 * perm_R2)`% of the variation in community composition (PERMANOVA pseudo-*F*~2,`r fish_perm$Df[2]`~ = `r round(perm_F, 2)`, *p* = 0.001), with similar dispersion among reaches (*p* = `r disp_test$tab[["Pr(>F)"]][1]`)."
+> "The two-dimensional NMDS had stress `r round(stress, 2)`. Reach explained `r round(100 * perm_R2)`% of the variation in community composition (PERMANOVA pseudo-*F*\~2,`r fish_perm$Df[2]`\~ = `r round(perm_F, 2)`, *p* = 0.001), with similar dispersion among reaches (*p* = `r disp_test$tab[["Pr(>F)"]][1]`)."
 :::
 
 ::: {.column width="45%"}
@@ -925,7 +923,7 @@ ggplot(nmds_df, aes(NMDS1, NMDS2)) +
 ## Which Tool, When?
 
 | You have | You want | Use |
-|--------------------------------|--------------------------|--------------------|
+|-----------------------------|------------------------|-------------------|
 | Continuous, correlated traits | a map, the main axes | **PCA** (weeks 13–14) |
 | The same, plus predictors | how much they explain | **RDA** (week 14) |
 | Species abundances, many zeros | a map | **NMDS** on Bray–Curtis |

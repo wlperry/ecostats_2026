@@ -25,10 +25,16 @@
 ## This project
 - What it is: Quarto website for the UMD Biostatistics / EcoStats 2026 course, published
   to GitHub Pages at https://wlperry.github.io/ecostats_2026. Course schedule lives in
-  `_schedule.yml` (synced into the site by `sync_order_from_schedule.R` as a pre-render step).
+  `_schedule.yml` (synced into the site by `_scripts/sync_order_from_schedule.R` as a pre-render step).
+  Maintenance and pre-render scripts live in `_scripts/`; see README.md for the layout.
 - Layout: unit pages in `content/<topic>/`, homeworks in `homeworks/`, site pages at the
   root (`index`, `syllabus`, `overview`, `lectures`, `activities`, `links`, `about`).
-  Retired units go in `archive/` (kept in git, not rendered).
+  Retired units go in `archive/` (kept in git, not rendered). Vignettes are
+  `vignettes/<topic>_vignette/` (no week numbers; old numbered URLs redirect via `aliases:`).
+- Shared R helpers: `themes_functions/r_themes_and_functions.R` at the root is the only
+  copy to edit; `_scripts/sync_root_data.R` copies it into each unit (unit copies are gitignored).
+- Lecture/activity settings live in `_templates/_lectures.yml` and `_templates/activities.yml`.
+- Name images descriptively (no `clipboard-*.png`).
 - Data lives in: each unit's own `content/<topic>/data/` (cleaned, renamed copies).
   `readings/books_data/` holds the course's own files; the textbook companion archives
   under `stats sites and archives/` are untracked and duplicated in `/references/stats_book_data_archive`.
